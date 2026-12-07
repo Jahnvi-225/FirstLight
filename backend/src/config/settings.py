@@ -1,0 +1,34 @@
+"""Application configuration via environment variables / .env file."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime settings loaded from environment variables and .env."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "OpsPilot"
+    app_env: str = "development"
+    app_version: str = "0.1.0"
+
+    prometheus_url: str = "http://localhost:9090"
+    loki_url: str = "http://localhost:3100"
+    shoppulse_api_url: str = "http://localhost:3000"
+    shoppulse_demo_token: str = ""
+
+    github_repo_owner: str = ""
+    github_repo_name: str = ""
+    github_branch: str = "main"
+    github_api_url: str = "https://api.github.com"
+    github_token: str = ""
+
+    http_timeout_seconds: float = 10.0
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return a cached Settings instance."""
+    return Settings()

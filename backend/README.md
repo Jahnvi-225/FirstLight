@@ -1,0 +1,231 @@
+# OpsPilot
+
+Agentic AI + observability platform for DevOps incident investigation. This backend (Milestone 3.1) provides a modular, read-only integration layer that talks to monitoring systems over their HTTP APIs — starting with **Prometheus**.
+
+OpsPilot observes applications (currently **ShopPulse**, the demo e-commerce backend in `../Dummy_Project`) through existing APIs only. It never writes to, restarts, or modifies any observed system.
+
+## Tech stack
+
+Python 3.14+ · FastAPI · Uvicorn · HTTPX (async) · Pydantic v2 + pydantic-settings · pytest + pytest-asyncio
+
+## Project structure
+
+```
+backend/
+├── src/
+│   ├── main.py                  # FastAPI app factory/entrypoint
+│   ├── api/routes/
+│   │   ├── health.py            # GET /health
+│   │   └── metrics.py           # connector health + PromQL endpoints
+│   ├── config/settings.py       # pydantic-settings (env-driven)
+│   ├── connectors/prometheus.py # async Prometheus HTTP client
+│   ├── schemas/monitoring.py    # request/response models
+│   └── services/                # (reserved for later milestones)
+├── tests/                       # unit tests (mocked HTTP, no live deps)
+├── .env / .env.example          # configuration
+└── requirements.txt
+```
+
+## Setup (Windows PowerShell)
+
+```powershell
+cd C:\Users\JahnviD\FirstLight\OpsPilot\backend
+
+# create + activate virtualenv
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# install dependencies
+pip install -r requirements.txt
+
+# configure (copy example if needed)
+copy .env.example .env
+```
+
+`.env` points at the ShopPulse monitoring stack (defaults work when ShopPulse is running via `docker compose up -d` in `../Dummy_Project`):
+
+```env
+PROMETHEUS_URL=http://localhost:9090
+LOKI_URL=http://localhost:3100
+SHOPPULSE_API_URL=http://localhost:3000
+GITHUB_REPO_OWNER=Jahnvi-225
+GITHUB_REPO_NAME=FirstLight
+GITHUB_BRANCH=main
+HTTP_TIMEOUT_SECONDS=10
+```
+
+## Run
+
+```powershell
+uvicorn src.main:app --reload --port 8000
+```
+
+- API: http://localhost:8000
+- Swagger UI: http://localhost:8000/docs
+- OpenAPI JSON: http://localhost:8000/openapi.json
+
+## Endpoints
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/health` | App liveness + version |
+| GET | `/api/v1/connectors/prometheus/health` | Live check against Prometheus `/-/healthy` |
+| GET | `/api/v1/metrics/query?query=up` | Instant PromQL query |
+| POST | `/api/v1/metrics/query-range` | Range query `{query, start, end, step}` |
+| GET | `/api/v1/connectors/loki/health` | Live check against Loki `/ready` |
+| GET | `/api/v1/logs/labels` | All Loki label names |
+| GET | `/api/v1/logs/labels/{name}/values` | Values for one label |
+| POST | `/api/v1/logs/query` | LogQL range query `{query, start, end, limit, direction}` |
+| POST | `/api/v1/logs/errors` | Error-level logs for a container (default `shoppulse-api`) |
+| GET | `/api/v1/connectors/shoppulse/health` | ShopPulse API reachability (`/health/live`) |
+| GET | `/api/v1/shoppulse/health/live` | Liveness + build identity |
+| GET | `/api/v1/shoppulse/health/ready` | Readiness incl. DB check (mirrors upstream 503) |
+| GET | `/api/v1/shoppulse/health/details` | Full `/api/health` payload |
+| GET | `/api/v1/shoppulse/build` | `{version, build_id, git_sha}` deployment identity |
+| GET | `/api/v1/shoppulse/faults` | Fault scenario catalog + active faults (needs demo token) |
+| GET | `/api/v1/connectors/github/health` | GitHub API + repo accessibility |
+| GET | `/api/v1/github/repository` | Repo metadata (name, default branch, visibility) |
+| GET | `/api/v1/github/commits?limit=10` | Recent commits (`branch`, `since`, `until` filters) |
+| GET | `/api/v1/github/commits/latest` | Most recent commit on configured branch |
+| GET | `/api/v1/github/commits/{sha}` | Commit detail + changed-file summaries |
+
+### Examples
+
+```powershell
+# app health
+curl http://localhost:8000/health
+
+# is Prometheus reachable?
+curl http://localhost:8000/api/v1/connectors/prometheus/health
+
+# instant query - ShopPulse API request rate
+curl "http://localhost:8000/api/v1/metrics/query?query=sum(rate(shoppulse_http_requests_total[5m]))"
+
+# range query - last hour of API latency p95
+curl -X POST http://localhost:8000/api/v1/metrics/query-range `
+  -H "content-type: application/json" `
+  -d '{"query":"histogram_quantile(0.95,sum(rate(shoppulse_http_request_duration_seconds_bucket[5m])))","start":<unix>,"end":<unix>,"step":"60s"}'
+```
+
+Error responses use a consistent envelope: `{"error": {"code": "...", "message": "..."}}` with appropriate HTTP status codes (400 invalid query, 422 validation, 502 upstream unreachable/error).
+
+## Tests
+
+```powershell
+pytest            # unit tests only - all HTTP mocked, no Prometheus needed
+```
+
+### Live integration check (requires ShopPulse stack running)
+
+```powershell
+# 1. Prometheus health via OpsPilot
+curl http://localhost:8000/api/v1/connectors/prometheus/health
+
+# 2. real query
+curl "http://localhost:8000/api/v1/metrics/query?query=up"
+```
+
+Or directly against Prometheus: `curl "http://localhost:9090/api/v1/query?query=up"`
+
+### Loki connector
+
+`LokiConnector` (`src/connectors/loki.py`) is a reusable async read-only client for Loki's HTTP API:
+
+- `GET /ready` → health (reachable, status_code, latency_ms)
+- `GET /loki/api/v1/labels` → label names
+- `GET /loki/api/v1/label/{name}/values` → label values (name validated)
+- `GET /loki/api/v1/query_range` → LogQL range queries; unix-second start/end converted to ns, `limit` 1–1000, `direction` forward/backward
+- `search_errors(container=...)` → helper producing `{container="<name>"} | json | level="error"`
+
+Log lines are parsed into `LogEntry {timestamp, line, labels, parsed_fields}` — JSON log lines (like ShopPulse's) get `parsed_fields` populated (`level`, `message`, `requestId`, `endpoint`, `status`, `durationMs`); plain-text lines return `parsed_fields: null`.
+
+#### LogQL examples (PowerShell)
+
+```powershell
+# labels + container values
+curl http://localhost:8000/api/v1/logs/labels
+curl http://localhost:8000/api/v1/logs/labels/container/values
+
+# recent API logs (unix seconds for start/end)
+$end = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$start = $end - 3600
+curl -X POST http://localhost:8000/api/v1/logs/query -H "content-type: application/json" `
+  -d "{`"query`":`"{container=`"shoppulse-api`"}`",`"start`":$start,`"end`":$end,`"limit`":50,`"direction`":`"backward`"}"
+
+# error-level logs via convenience endpoint
+curl -X POST "http://localhost:8000/api/v1/logs/errors?start=$start&end=$end&limit=20"
+
+# other LogQL queries through /logs/query:
+#   {container="shoppulse-api"} | json | status >= 500
+#   {container="shoppulse-payment"}
+#   {container="shoppulse-api"} |= "fault activated"
+#   {service=~"api|db|payment"}
+```
+
+#### Verify against live ShopPulse
+
+With `docker compose up -d` running in `../Dummy_Project`:
+
+```powershell
+curl http://localhost:8000/api/v1/connectors/loki/health   # reachable: true
+curl http://localhost:8000/api/v1/logs/labels              # container, level, service
+curl -X POST "http://localhost:8000/api/v1/logs/errors?limit=10"   # real error entries
+```
+
+### ShopPulse connector
+
+`ShopPulseConnector` (`src/connectors/shoppulse.py`) is a reusable async **read-only** client for the ShopPulse API. It exposes liveness, readiness, full health, build identity, and the fault-scenario catalog. It can never activate or modify faults — it only issues GET requests.
+
+Config (`.env`):
+
+```env
+SHOPPULSE_API_URL=http://localhost:3000
+SHOPPULSE_DEMO_TOKEN=demo-admin-token   # required only for /api/v1/shoppulse/faults
+```
+
+The demo token is sent as `Authorization: Bearer ...` to ShopPulse's `/__demo/faults` endpoint, which is itself read-only metadata (catalog + active faults). If the token is unset, the faults endpoint returns `401 AUTH_ERROR`; if ShopPulse runs with `NODE_ENV=production` (fault endpoints disabled), it returns `404`.
+
+```powershell
+curl http://localhost:8000/api/v1/connectors/shoppulse/health
+curl http://localhost:8000/api/v1/shoppulse/health/live
+curl http://localhost:8000/api/v1/shoppulse/health/ready    # 503 body = "not ready", honest signal
+curl http://localhost:8000/api/v1/shoppulse/health/details
+curl http://localhost:8000/api/v1/shoppulse/build           # version/buildId/gitSha for deploy correlation
+curl http://localhost:8000/api/v1/shoppulse/faults          # 8 scenarios + 2 operator notes + active faults
+```
+
+Response shapes: health endpoints return ShopPulse's payload normalized to snake_case (`build_id`, `git_sha`); `/shoppulse/faults` returns `{active: [...], scenarios: [{name, description, configSchema, example}], notes}`.
+
+### GitHub connector
+
+`GitHubConnector` (`src/connectors/github.py`) is a reusable async **read-only** client for the GitHub REST API v3 — repo metadata and commit history for change-correlation during incident investigation. It never modifies branches, commits, or files, and never executes code.
+
+Config (`.env`):
+
+```env
+GITHUB_API_URL=https://api.github.com
+GITHUB_REPO_OWNER=Jahnvi-225
+GITHUB_REPO_NAME=FirstLight
+GITHUB_BRANCH=main
+GITHUB_TOKEN=            # optional PAT - see rate limits below
+```
+
+**Authentication & rate limits:** with no token, requests are unauthenticated — GitHub allows ~60 requests/hour per IP, which is enough for demos but can exhaust quickly. Set `GITHUB_TOKEN` to a fine-grained/classic PAT (repo read-only scope) for ~5,000 req/hour. The token is sent only as an `Authorization` header — never logged or returned. Rate-limit responses (HTTP 429, or 403 with `x-ratelimit-remaining: 0`) map to `429 RATE_LIMITED`.
+
+```powershell
+curl http://localhost:8000/api/v1/connectors/github/health
+curl http://localhost:8000/api/v1/github/repository
+curl "http://localhost:8000/api/v1/github/commits?limit=5&since=2026-12-01T00:00:00Z"
+curl http://localhost:8000/api/v1/github/commits/latest
+curl http://localhost:8000/api/v1/github/commits/e80a8fe4887889dbb0d74d733c73a8c90fad06aa
+```
+
+Commit details include author/committer, message, timestamp, parents, `stats` (additions/deletions), and `files[]` (filename/status/additions/deletions only — **no source content**). Combined with `shoppulse_app_info{git_sha}` and ShopPulse's `/build` endpoint, OpsPilot can correlate "what changed in git" with "when did the app start misbehaving".
+
+## Design notes
+
+- **Read-only**: connectors only issue GET requests to monitoring APIs.
+- **No secrets to LLM**: settings hold URLs/tokens only; nothing sensitive is logged or returned.
+- **Reusable connectors**: `PrometheusConnector` accepts any base URL + timeout; no ShopPulse-specific metric names hardcoded.
+- **Structured errors**: connector exceptions are mapped to safe API responses — internals never leak.
+- Later milestones will add Loki, GitHub, MCP, and agent layers in `src/services/` — intentionally empty for now.
