@@ -105,6 +105,17 @@ export async function createOrder(input: { userId: string; items: { productId: s
         });
       }
       await recordEvent(tx, order.id, "PAID", "payment-service", `Payment ref ${payment.paymentRef}`, "PENDING");
+      await tx.payment.create({
+        data: {
+          paymentRef: payment.paymentRef,
+          orderId: order.id,
+          userId: input.userId,
+          amountCents: totalCents,
+          currency: "USD",
+          description: `Order ${orderNumber}`,
+          status: "CAPTURED",
+        },
+      });
       // enqueue fulfillment job
       await tx.backgroundJob.create({
         data: { type: "order_fulfillment", payload: { orderId: order.id } },

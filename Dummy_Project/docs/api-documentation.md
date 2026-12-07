@@ -58,6 +58,20 @@ Auth: `Authorization: Bearer <token>` (obtained from `/api/users/login` or `/reg
 | PATCH | `/api/orders/:id/status` | admin | `{status, note?}` — validated transitions |
 | POST | `/api/orders/:id/cancel` | Bearer | Cancels PENDING/PAID/FULFILLING, restocks |
 
+## Payments
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| POST | `/api/payments` | Bearer | `{amountCents, currency?, description?, orderId?, cardToken?}` — standalone charge via mock payment service. 201 CAPTURED / 402 FAILED (recorded) |
+| GET | `/api/payments` | optional | Paginated list; non-admin sees own. Query: `page`, `pageSize`, `status` |
+| GET | `/api/payments/:id` | Bearer | Payment record + live `providerStatus` from mock service. Owner or admin |
+
+## Background jobs
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/jobs` | admin | Job queue status. Query: `status`, `type`, `page`, `pageSize`. Returns jobs + per-status summary counts |
+
 Order statuses: `PENDING → PAID → FULFILLING → SHIPPED → DELIVERED`, plus `CANCELLED`, `FAILED`.
 
 Payment failure returns HTTP **402** with `{orderId, orderNumber}` details and the order marked `FAILED`.
@@ -83,3 +97,6 @@ See [fault-simulation-guide.md](fault-simulation-guide.md).
 | POST | `/charge` | `{orderNumber, amountCents, currency?, cardToken?}` → `{paymentRef, status:"captured"}` |
 | POST | `/__demo/fail` | `{enabled, mode}` — `error500` / `timeout` / `unavailable` (socket destroy) |
 | GET | `/__demo/fail` | Current fail mode |
+| POST | `/charge` | `{orderNumber, amountCents, currency?, cardToken?}` → payment record `{paymentRef, status:"captured"}` |
+| GET | `/payments/:ref` | Payment status lookup → `{paymentRef, status, amountCents, ...}` |
+| GET | `/payments` | Last 50 payment records |

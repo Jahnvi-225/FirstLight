@@ -220,6 +220,58 @@ paths:
       responses:
         "200": { description: Updated }
         "409": { description: Illegal transition }
+  /api/payments:
+    get:
+      summary: List payments (own payments for non-admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, default: 20 } }
+        - { name: status, in: query, schema: { type: string, enum: [PENDING, CAPTURED, FAILED] } }
+      responses:
+        "200": { description: Paginated payments }
+    post:
+      summary: Create a standalone payment (auth) — charges mock payment service
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountCents]
+              properties:
+                amountCents: { type: integer, minimum: 1 }
+                currency: { type: string, minLength: 3, maxLength: 3, default: USD }
+                description: { type: string }
+                orderId: { type: string, description: "optional link to an existing order" }
+                cardToken: { type: string }
+      responses:
+        "201": { description: Payment captured }
+        "402": { description: Payment failed (recorded as FAILED) }
+        "404": { description: Linked order not found }
+  /api/payments/{id}:
+    get:
+      summary: Get payment + provider status (owner or admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Payment record with providerStatus }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+  /api/jobs:
+    get:
+      summary: Background job queue status (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, DELAYED] } }
+        - { name: type, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, default: 20 } }
+      responses:
+        "200": { description: Jobs + per-status summary counts }
+        "403": { description: Admin role required }
   /api/orders/{id}/cancel:
     post:
       summary: Cancel order

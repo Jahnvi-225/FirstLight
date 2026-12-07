@@ -73,3 +73,26 @@ export async function chargePayment(params: {
     throw new PaymentError("Payment service unreachable", "PAYMENT_UNAVAILABLE");
   }
 }
+
+export interface RemotePaymentStatus {
+  paymentRef: string;
+  orderNumber?: string;
+  amountCents?: number;
+  currency?: string;
+  status: string;
+  createdAt?: string;
+}
+
+/** Look up a payment's status from the mock payment service. */
+export async function getPaymentStatus(paymentRef: string): Promise<RemotePaymentStatus | null> {
+  try {
+    const res = await fetch(`${config.paymentServiceUrl}/payments/${encodeURIComponent(paymentRef)}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    return (await res.json()) as RemotePaymentStatus;
+  } catch {
+    return null;
+  }
+}

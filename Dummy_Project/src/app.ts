@@ -7,6 +7,8 @@ import { healthRouter } from "./modules/health/routes";
 import { usersRouter } from "./modules/users/routes";
 import { productsRouter } from "./modules/products/routes";
 import { ordersRouter } from "./modules/orders/routes";
+import { paymentsRouter } from "./modules/payments/routes";
+import { jobsRouter } from "./modules/jobs/routes";
 import { faultRouter } from "./fault-simulation/routes";
 import { docsRouter } from "./modules/docs/routes";
 import { config } from "./config";
@@ -28,6 +30,8 @@ export function createApp() {
   app.use("/api/users", usersRouter);
   app.use("/api/products", productsRouter);
   app.use("/api/orders", ordersRouter);
+  app.use("/api/payments", paymentsRouter);
+  app.use("/api/jobs", jobsRouter);
   app.use("/__demo/faults", faultRouter);
   app.use("/api/docs", docsRouter);
 

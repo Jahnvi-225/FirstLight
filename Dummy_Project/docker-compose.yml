@@ -185,7 +185,10 @@ networks:
 volumes:
   pgdata:
     name: firstlight_pgdata
+    external: true
   grafana-data:
     name: firstlight_grafana-data
+    external: true
   loki-data:
     name: firstlight_loki-data
+    external: true
