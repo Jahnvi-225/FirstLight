@@ -1,0 +1,67 @@
+// Grafana Alloy - collects Docker container logs + cAdvisor-ish discovery and ships to Loki.
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+// Discover all containers on the default bridge + compose network via Docker socket.
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// Keep only our demo stack containers
+discovery.relabel "shoppulse" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/shoppulse-.*"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(shoppulse-.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+// Tail container logs
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.shoppulse.output
+  forward_to = [loki.process.shoppulse.receiver]
+}
+
+// Parse JSON logs from the app into structured Loki labels/fields where possible
+loki.process "shoppulse" {
+  stage.json {
+    expressions = {
+      level     = "level",
+      timestamp = "timestamp",
+      message   = "message",
+      requestId = "requestId",
+      endpoint  = "endpoint",
+      status    = "status",
+    }
+  }
+  stage.labels {
+    values = { level = "", service = "", container = "" }
+  }
+  stage.timestamp {
+    source = "timestamp"
+    format = "RFC3339"
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

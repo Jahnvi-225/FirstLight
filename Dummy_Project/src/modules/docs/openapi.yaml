@@ -1,0 +1,237 @@
+openapi: 3.0.3
+info:
+  title: ShopPulse API
+  description: Demo e-commerce backend for DevOps observability testing.
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000
+paths:
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        "200": { description: OK }
+  /health/ready:
+    get:
+      summary: Readiness probe (checks DB)
+      responses:
+        "200": { description: Ready }
+        "503": { description: Not ready }
+  /api/health:
+    get:
+      summary: Health + version/build info
+      responses:
+        "200": { description: OK }
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      responses:
+        "200": { description: Prometheus text exposition }
+  /api/users/register:
+    post:
+      summary: Register a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, name, password]
+              properties:
+                email: { type: string, format: email }
+                name: { type: string }
+                password: { type: string, minLength: 8 }
+      responses:
+        "201": { description: Created, returns user + token }
+        "409": { description: Email already registered }
+  /api/users/login:
+    post:
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200": { description: Returns user + token }
+        "401": { description: Invalid credentials }
+  /api/users:
+    get:
+      summary: List users (auth)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, default: 20 } }
+        - { name: search, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Paginated users }
+        "401": { description: Unauthorized }
+  /api/users/{id}:
+    get:
+      summary: Get user (auth)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: User }
+        "404": { description: Not found }
+  /api/products:
+    get:
+      summary: List/search products
+      parameters:
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, default: 20 } }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: active, in: query, schema: { type: boolean } }
+      responses:
+        "200": { description: Paginated products with inventory }
+    post:
+      summary: Create product (auth)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sku, name, priceCents, category]
+              properties:
+                sku: { type: string }
+                name: { type: string }
+                description: { type: string }
+                priceCents: { type: integer }
+                category: { type: string }
+                quantity: { type: integer, default: 0 }
+      responses:
+        "201": { description: Created }
+        "409": { description: SKU exists }
+  /api/products/{id}:
+    get:
+      summary: Get product
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Product }
+        "404": { description: Not found }
+    patch:
+      summary: Update product (auth)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+                priceCents: { type: integer }
+                category: { type: string }
+                active: { type: boolean }
+      responses:
+        "200": { description: Updated }
+  /api/products/{id}/inventory:
+    patch:
+      summary: Update inventory (auth)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                quantity: { type: integer, description: "absolute stock" }
+                delta: { type: integer, description: "relative adjustment" }
+      responses:
+        "200": { description: Updated inventory }
+        "400": { description: Invalid adjustment }
+  /api/orders:
+    get:
+      summary: List orders (own orders for non-admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, default: 20 } }
+        - { name: status, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Paginated orders }
+    post:
+      summary: Create order (auth) — charges payment, enqueues fulfillment
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [productId, quantity]
+                    properties:
+                      productId: { type: string }
+                      quantity: { type: integer, minimum: 1 }
+                cardToken: { type: string }
+      responses:
+        "201": { description: Order created and paid }
+        "402": { description: Payment failed (order marked FAILED) }
+        "409": { description: Insufficient stock }
+  /api/orders/{id}:
+    get:
+      summary: Get order + history (owner or admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Order with items and events }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+  /api/orders/{id}/status:
+    patch:
+      summary: Update order status (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [PAID, FULFILLING, SHIPPED, DELIVERED, CANCELLED, FAILED]
+                note: { type: string }
+      responses:
+        "200": { description: Updated }
+        "409": { description: Illegal transition }
+  /api/orders/{id}/cancel:
+    post:
+      summary: Cancel order
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Cancelled }
+        "409": { description: Cannot cancel in current status }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

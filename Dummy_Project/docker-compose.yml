@@ -1,0 +1,191 @@
+services:
+  # ---------- Application ----------
+  api:
+    build: .
+    container_name: shoppulse-api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: development # demo stack - fault endpoints enabled
+      PORT: 3000
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+      BUILD_ID: ${BUILD_ID:-local}
+      GIT_SHA: ${GIT_SHA:-unknown}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shoppulse}:${POSTGRES_PASSWORD:-shoppulse}@db:5432/${POSTGRES_DB:-shoppulse}?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production}
+      DEMO_ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-demo-admin-token}
+      PAYMENT_SERVICE_URL: http://payment:4000
+      FAULT_MAX_DB_DELAY_MS: ${FAULT_MAX_DB_DELAY_MS:-2000}
+    depends_on:
+      db:
+        condition: service_healthy
+      payment:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    networks: [shoppulse]
+
+  db:
+    image: postgres:16-alpine
+    container_name: shoppulse-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-shoppulse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shoppulse}
+      POSTGRES_DB: ${POSTGRES_DB:-shoppulse}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shoppulse} -d ${POSTGRES_DB:-shoppulse}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    networks: [shoppulse]
+
+  payment:
+    build: ./mock-payment-service
+    container_name: shoppulse-payment
+    restart: unless-stopped
+    environment:
+      PORT: 4000
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    networks: [shoppulse]
+
+  # ---------- Monitoring stack ----------
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: shoppulse-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    networks: [shoppulse]
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: shoppulse-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+      - loki
+    networks: [shoppulse]
+
+  loki:
+    image: grafana/loki:2.9.11
+    container_name: shoppulse-loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./monitoring/loki/loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+    networks: [shoppulse]
+
+  alloy:
+    image: grafana/alloy:v1.4.1
+    container_name: shoppulse-alloy
+    restart: unless-stopped
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=0.0.0.0:12345
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "12345:12345"
+    depends_on:
+      - loki
+    networks: [shoppulse]
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: shoppulse-cadvisor
+    restart: unless-stopped
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    ports:
+      - "8085:8080"
+    networks: [shoppulse]
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: shoppulse-postgres-exporter
+    user: "65534:65534"
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-shoppulse}:${POSTGRES_PASSWORD:-shoppulse}@db:5432/${POSTGRES_DB:-shoppulse}?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [shoppulse]
+
+  # ---------- Optional bounded stress container (Scenario 8) ----------
+  stress:
+    image: alpine:3.20
+    container_name: shoppulse-stress
+    profiles: ["stress"]
+    command: ["sh", "-c", "apk add --no-cache stress-ng >/dev/null 2>&1 || true; echo 'stress container ready - use docker exec to run bounded workloads'; sleep infinity"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    networks: [shoppulse]
+
+networks:
+  shoppulse:
+    driver: bridge
+
+volumes:
+  pgdata:
+    name: firstlight_pgdata
+  grafana-data:
+    name: firstlight_grafana-data
+  loki-data:
+    name: firstlight_loki-data
