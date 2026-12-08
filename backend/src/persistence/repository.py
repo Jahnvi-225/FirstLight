@@ -11,7 +11,7 @@ import logging
 import time
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.settings import get_settings
@@ -75,6 +75,8 @@ class InvestigationRepository:
         affected_services: list[str] | None = None,
         mode: str = "deterministic",
         llm_provider: str | None = None,
+        status: str = "queued",
+        window_minutes: float | None = None,
     ) -> InvestigationRecord:
         async with session_scope() as session:
             record = InvestigationRecord(
@@ -85,12 +87,126 @@ class InvestigationRepository:
                 affected_services=affected_services or [],
                 mode=mode,
                 llm_provider=llm_provider,
-                status="investigating",
+                status=status,
+                window_minutes=window_minutes,
             )
             session.add(record)
             await session.flush()
             await session.refresh(record)
             return record
+
+    # ------------------------------------------------------------------
+    # Job queue: claim / recover / status (Postgres-backed, lease-based)
+    # ------------------------------------------------------------------
+    async def claim_next_queued(
+        self, worker_id: str, lease_seconds: float
+    ) -> InvestigationRecord | None:
+        """Atomically claim the oldest queued investigation for `worker_id`.
+
+        The conditional UPDATE only succeeds while the row is still 'queued',
+        so two workers racing on the same candidate cannot both win - the
+        loser's UPDATE re-evaluates the predicate after the row lock and
+        affects 0 rows, then retries with the next candidate.
+        """
+        now = time.time()
+        lease_until = now + lease_seconds
+        async with session_scope() as session:
+            for _ in range(5):
+                candidate = await session.scalar(
+                    select(InvestigationRecord.id)
+                    .where(InvestigationRecord.status == "queued")
+                    .order_by(InvestigationRecord.created_at)
+                    .limit(1)
+                )
+                if candidate is None:
+                    return None
+                result = await session.execute(
+                    update(InvestigationRecord)
+                    .where(
+                        InvestigationRecord.id == candidate,
+                        InvestigationRecord.status == "queued",
+                    )
+                    .values(
+                        status="investigating",
+                        worker_id=worker_id,
+                        lease_expires_at=lease_until,
+                        attempt_count=InvestigationRecord.attempt_count + 1,
+                        started_at=now,
+                        updated_at=now,
+                    )
+                )
+                if result.rowcount:
+                    record = await session.get(InvestigationRecord, candidate)
+                    await session.refresh(record)
+                    return record
+            return None
+
+    async def is_claimed_by(self, investigation_id: str, worker_id: str) -> bool:
+        """True if the job is still investigating under this worker's lease."""
+        async with session_scope() as session:
+            row = await session.execute(
+                select(
+                    InvestigationRecord.status,
+                    InvestigationRecord.worker_id,
+                ).where(InvestigationRecord.id == investigation_id)
+            )
+            status, owner = row.one_or_none() or (None, None)
+            return status == "investigating" and owner == worker_id
+
+    async def recover_stale_investigations(
+        self, *, max_attempts: int = 2, now: float | None = None
+    ) -> dict[str, int]:
+        """Requeue investigating jobs whose lease expired (worker presumed dead).
+
+        Jobs that exhausted `max_attempts` are marked failed rather than
+        retried forever. Safe to run at every worker startup.
+        """
+        now = now if now is not None else time.time()
+        requeued = failed = 0
+        async with session_scope() as session:
+            stale = (await session.scalars(
+                select(InvestigationRecord).where(
+                    InvestigationRecord.status == "investigating",
+                    or_(
+                        InvestigationRecord.lease_expires_at.is_(None),
+                        InvestigationRecord.lease_expires_at < now,
+                    ),
+                )
+            )).all()
+            for record in stale:
+                if record.attempt_count < max_attempts:
+                    record.status = "queued"
+                    record.worker_id = None
+                    record.lease_expires_at = None
+                    record.updated_at = now
+                    requeued += 1
+                else:
+                    record.status = "failed"
+                    record.completed_at = now
+                    record.duration_seconds = round(
+                        now - (record.started_at or record.created_at), 2
+                    )
+                    errors = list(record.investigation_errors or [])
+                    errors.append("worker lost; max attempts exceeded")
+                    record.investigation_errors = errors[-50:]
+                    record.updated_at = now
+                    failed += 1
+        return {"requeued": requeued, "failed": failed}
+
+    async def get_job_status(self, investigation_id: str) -> dict[str, Any] | None:
+        async with session_scope() as session:
+            record = await session.get(InvestigationRecord, investigation_id)
+            if record is None:
+                return None
+            return {
+                "investigation_id": record.id,
+                "status": record.status,
+                "created_at": record.created_at,
+                "started_at": record.started_at,
+                "completed_at": record.completed_at,
+                "duration_seconds": record.duration_seconds,
+                "error": (record.investigation_errors or [None])[-1],
+            }
 
     async def update_status(
         self, investigation_id: str, status: str, errors: list[str] | None = None

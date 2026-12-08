@@ -2,11 +2,10 @@
 
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { api, ApiRequestError } from "@/lib/api";
-import type { IncidentType, InvestigationResponse, Severity } from "@/lib/types";
-import { Card, SeverityBadge, StatusBadge } from "@/components/ui";
+import type { IncidentType, Severity } from "@/lib/types";
+import { Card } from "@/components/ui";
 
 const TYPES: IncidentType[] = [
   "unknown", "api_failure", "api_5xx", "latency", "db_issue",
@@ -25,12 +24,12 @@ export default function InvestigationForm() {
   const [services, setServices] = useState("");
   const [windowMin, setWindowMin] = useState(60);
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<InvestigationResponse | null>(null);
+  const [queuedId, setQueuedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setSubmitting(true); setError(null); setResult(null);
+    setSubmitting(true); setError(null); setQueuedId(null);
     try {
       const res = await api.createInvestigation({
         incident_type: type,
@@ -39,7 +38,8 @@ export default function InvestigationForm() {
         affected_services: services.split(",").map((s) => s.trim()).filter(Boolean),
         investigation_window_minutes: windowMin,
       });
-      setResult(res);
+      setQueuedId(res.investigation_id);
+      router.push(`/investigations/${res.investigation_id}`);
     } catch (err) {
       setError(err instanceof ApiRequestError
         ? `${err.code}: ${err.message}`
@@ -89,20 +89,21 @@ export default function InvestigationForm() {
               </select>
             </Field>
           </div>
-          <button type="submit" disabled={submitting || description.trim().length < 3}
-            className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm rounded px-4 py-2">
+          <button type="submit" disabled={submitting || queuedId !== null || description.trim().length < 3}
+            className="inline-flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 disabled:opacity-50 text-white text-sm font-medium rounded-lg px-5 py-2.5 shadow-lg shadow-emerald-500/20 transition-all">
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-            {submitting ? "Investigating…" : "Run investigation"}
+            {submitting ? "Queueing…" : "Run investigation"}
           </button>
         </form>
       </Card>
 
-      {submitting && (
+      {(submitting || queuedId) && (
         <Card>
           <div className="flex items-center gap-3 text-sm text-gray-300 py-2">
             <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-            Investigation running — collecting metrics, logs, health and deployment
-            evidence via MCP. This usually takes 5–15 seconds.
+            {queuedId
+              ? <>Investigation <span className="font-mono text-xs">{queuedId}</span> queued — redirecting to live status…</>
+              : "Submitting investigation to the OpsPilot queue…"}
           </div>
         </Card>
       )}
@@ -112,41 +113,8 @@ export default function InvestigationForm() {
           <div className="flex items-start gap-3 text-sm">
             <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
             <div>
-              <p className="text-red-300 font-medium">Investigation failed</p>
+              <p className="text-red-300 font-medium">Submission failed</p>
               <p className="text-gray-400 mt-1">{error}</p>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {result && (
-        <Card title="Investigation complete">
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-            <div className="flex-1 space-y-3">
-              <div className="flex flex-wrap items-center gap-3 text-sm">
-                <Link href={`/investigations/${result.incident_id}`}
-                  className="font-mono text-xs text-sky-400 hover:underline">{result.incident_id}</Link>
-                <SeverityBadge severity={result.severity} />
-                <StatusBadge status={result.investigation_status} />
-                {!result.persisted && (
-                  <span className="text-xs text-amber-400">(not persisted — DB issue)</span>
-                )}
-              </div>
-              <p className="text-sm text-gray-300">{result.investigation_summary}</p>
-              <p className="text-sm text-gray-400">
-                <span className="text-gray-500">Root cause: </span>{result.probable_root_cause}
-              </p>
-              <div className="flex gap-6 text-xs text-gray-500">
-                <span>{result.evidence_count} evidence</span>
-                <span>{result.tool_call_count} tool calls</span>
-                <span>confidence {Math.round(result.confidence * 100)}%</span>
-                <span>{result.execution_duration_seconds.toFixed(1)}s</span>
-              </div>
-              <Link href={`/investigations/${result.incident_id}`}
-                className="inline-block text-sm text-emerald-400 hover:underline">
-                Open full report →
-              </Link>
             </div>
           </div>
         </Card>

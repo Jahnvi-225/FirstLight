@@ -8,7 +8,7 @@ import { Card, ConfidenceBar, EmptyState, ErrorState, Loading, SeverityBadge, St
 
 const TYPES = ["", "api_failure", "api_5xx", "latency", "db_issue", "payment_failure",
   "deployment_regression", "container_failure", "job_failure", "unknown"];
-const STATUSES = ["", "investigating", "completed", "failed"];
+const STATUSES = ["", "queued", "investigating", "completed", "failed"];
 
 export default function IncidentsPage() {
   const [data, setData] = useState<InvestigationListResponse | null>(null);
@@ -34,11 +34,11 @@ export default function IncidentsPage() {
     <div className="space-y-5">
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold">Incidents</h1>
+          <h1 className="text-2xl font-bold accent-text">Incidents</h1>
           <p className="text-sm text-gray-500">Reported incidents and their investigation status</p>
         </div>
         <Link href="/investigations/new"
-          className="text-sm bg-emerald-600 hover:bg-emerald-500 text-white rounded px-3 py-2">
+          className="text-sm bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 shadow-lg shadow-emerald-500/20 text-white rounded px-3 py-2">
           New investigation
         </Link>
       </header>

@@ -14,6 +14,22 @@ export interface InvestigationRequest {
   investigation_window_minutes?: number;
 }
 
+export interface InvestigationAccepted {
+  investigation_id: string;
+  status: string;
+  created_at: number | null;
+}
+
+export interface InvestigationStatus {
+  investigation_id: string;
+  status: string;
+  created_at: number | null;
+  started_at: number | null;
+  completed_at: number | null;
+  duration_seconds: number | null;
+  error: string | null;
+}
+
 export interface InvestigationResponse {
   incident_id: string;
   incident_type: string;

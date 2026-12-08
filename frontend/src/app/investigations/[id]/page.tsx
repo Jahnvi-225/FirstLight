@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ChevronDown, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { InvestigationDetail, InvestigationEvidenceItem } from "@/lib/types";
 import { Card, ConfidenceBar, EmptyState, ErrorState, Loading, SeverityBadge, StatusBadge } from "@/components/ui";
+
+const TERMINAL = new Set(["completed", "failed"]);
 
 export default function InvestigationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const [id, setId] = useState<string>("");
@@ -23,6 +25,22 @@ export default function InvestigationDetailPage({ params }: { params: Promise<{ 
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Poll the lightweight status endpoint while the job is non-terminal;
+  // fetch the full report once it reaches a terminal state. Handles
+  // browser refresh mid-investigation and transient network errors.
+  useEffect(() => {
+    if (!id || !data || TERMINAL.has(data.status)) return;
+    let stopped = false;
+    const tick = async () => {
+      try {
+        const st = await api.getInvestigationStatus(id);
+        if (!stopped && TERMINAL.has(st.status)) load();
+      } catch { /* transient polling failure - keep trying */ }
+    };
+    const t = setInterval(tick, 2500);
+    return () => { stopped = true; clearInterval(t); };
+  }, [id, data?.status, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Loading label="Loading investigation…" />;
   if (error) return <ErrorState error={error} onRetry={load} />;
@@ -57,6 +75,25 @@ export default function InvestigationDetailPage({ params }: { params: Promise<{ 
           )}
         </div>
       </header>
+
+      {/* live status banner for queued/running jobs */}
+      {!TERMINAL.has(data.status) && (
+        <Card>
+          <div className="flex items-center gap-3 text-sm">
+            <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
+            <div>
+              <p className="text-gray-200 font-medium">
+                {data.status === "queued"
+                  ? "Queued — waiting for a worker to claim this investigation"
+                  : "Investigating — worker is collecting metrics, logs, health and deployment evidence"}
+              </p>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Status updates automatically · typically 5–15s once started
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {/* root cause + confidence */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

@@ -1,10 +1,11 @@
 import type {
   ConnectorHealth,
+  InvestigationAccepted,
   InvestigationDetail,
   InvestigationHealth,
   InvestigationListResponse,
   InvestigationRequest,
-  InvestigationResponse,
+  InvestigationStatus,
   PrometheusMatrix,
 } from "./types";
 
@@ -65,9 +66,11 @@ export const api = {
   getInvestigation: (id: string) =>
     request<InvestigationDetail>(`/api/v1/investigations/${id}`),
   createInvestigation: (body: InvestigationRequest) =>
-    request<InvestigationResponse>("/api/v1/investigations", {
+    request<InvestigationAccepted>("/api/v1/investigations", {
       method: "POST", body: JSON.stringify(body),
     }),
+  getInvestigationStatus: (id: string) =>
+    request<InvestigationStatus>(`/api/v1/investigations/${id}/status`),
   investigationHealth: () =>
     request<InvestigationHealth>("/api/v1/investigations/health"),
 

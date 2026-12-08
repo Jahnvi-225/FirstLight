@@ -26,11 +26,11 @@ export default function InvestigationsPage() {
     <div className="space-y-5">
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold">Investigations</h1>
+          <h1 className="text-2xl font-bold accent-text">Investigations</h1>
           <p className="text-sm text-gray-500">Persisted investigation history</p>
         </div>
         <Link href="/investigations/new"
-          className="inline-flex items-center gap-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 text-white rounded px-3 py-2">
+          className="inline-flex items-center gap-1.5 text-sm bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 shadow-lg shadow-emerald-500/20 text-white rounded px-3 py-2">
           <Plus className="w-4 h-4" /> New
         </Link>
       </header>

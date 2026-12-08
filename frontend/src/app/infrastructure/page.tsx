@@ -42,7 +42,7 @@ export default function InfrastructurePage() {
   return (
     <div className="space-y-5">
       <header>
-        <h1 className="text-xl font-semibold">Infrastructure</h1>
+        <h1 className="text-2xl font-bold accent-text">Infrastructure</h1>
         <p className="text-sm text-gray-500">Connector health and ShopPulse application state</p>
       </header>
 

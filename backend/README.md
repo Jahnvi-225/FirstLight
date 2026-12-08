@@ -307,11 +307,12 @@ cd C:\Users\JahnviD\FirstLight\backend
 .\.venv\Scripts\python -m src.agent.runner --type api_failure --description "API returning 500s" --window-minutes 30
 ```
 
-### Investigation REST API (Milestone 4.4)
+### Investigation REST API (Milestone 4.4, async since 5.3)
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/v1/investigations` | Submit an incident, get a structured RCA report |
+| POST | `/api/v1/investigations` | Queue an incident → `202` + `{investigation_id, status:"queued"}` |
+| GET | `/api/v1/investigations/{id}/status` | Poll job status (`queued`/`investigating`/`completed`/`failed`) |
 | GET | `/api/v1/investigations/health` | Engine + MCP connectivity (runs no investigation) |
 
 Example request:
@@ -320,13 +321,23 @@ Example request:
 curl -X POST http://localhost:8000/api/v1/investigations `
   -H "content-type: application/json" `
   -d '{"incident_type":"api_failure","incident_description":"Orders API returning 500 errors","severity":"high","investigation_window_minutes":15}'
+# → 202 {"investigation_id":"inv_...","status":"queued","created_at":...}
+
+curl http://localhost:8000/api/v1/investigations/inv_.../status   # poll until completed/failed
 ```
 
-Response fields: `incident_id`, `incident_type`, `severity`, `investigation_status`, `evidence_count`, `tool_call_count`, `investigation_iterations`, `probable_root_cause`, `confidence`, `supporting_evidence`, `contradictory_evidence`, `recommendations`, `investigation_timeline`, `investigation_errors`, `investigation_summary`, `execution_duration_seconds`.
+**Async execution (Milestone 5.3):** POST only persists a `queued` row and returns immediately. A separate worker process claims jobs and runs the engine:
 
-Or use Swagger UI: http://localhost:8000/docs → `investigations` tag → `POST /api/v1/investigations` → Try it out.
+```powershell
+.\.venv\Scripts\python -m src.jobs.worker            # defaults from .env
+.\.venv\Scripts\python -m src.jobs.worker --worker-id w2 --concurrency 2
+```
 
-**Limits:** window 5–1440 min (default 60); overall timeout `INVESTIGATION_TIMEOUT_SECONDS` (default 120s); MCP down → `503 MCP_UNAVAILABLE`; timeout → `504`; internal error → `500` (details logged server-side only). Each request runs its own MCP session — concurrent investigations are isolated. Local-dev only: no auth, do not expose publicly.
+Worker settings: `WORKER_POLL_INTERVAL_SECONDS` (1.0), `WORKER_CONCURRENCY` (1), `WORKER_LEASE_SECONDS` (900 — must exceed `INVESTIGATION_TIMEOUT_SECONDS`), `WORKER_MAX_ATTEMPTS` (2), `WORKER_SHUTDOWN_GRACE_SECONDS` (30).
+
+**Job safety:** claiming is an atomic conditional UPDATE (no two workers get the same job); each claim takes a lease (`worker_id` + `lease_expires_at`) — on startup the worker requeues `investigating` rows whose lease expired and fails jobs that exhausted `WORKER_MAX_ATTEMPTS`. Report/evidence persistence is idempotent (update-in-place + evidence-ID dedupe) and skipped entirely if the claim was lost. Graceful shutdown stops claiming and waits up to the grace window for in-flight jobs.
+
+Or use Swagger UI: http://localhost:8000/docs → `investigations` tag.
 
 ### LLM-assisted reasoning (Milestone 4.5, optional)
 
@@ -387,9 +398,10 @@ docker compose up -d          # opspilot-db on localhost:5433
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/v1/investigations` | Run + persist investigation (`persisted: true/false` in response) |
+| POST | `/api/v1/investigations` | Queue investigation (202) — worker executes async |
 | GET | `/api/v1/investigations` | History — `?limit&offset&incident_type&status&since&until`, newest first |
 | GET | `/api/v1/investigations/{id}` | Full detail: report + evidence + execution metadata |
+| GET | `/api/v1/investigations/{id}/status` | Job status for polling |
 | GET | `/api/v1/investigations/health` | Engine + MCP + DB connectivity |
 
 ```powershell
