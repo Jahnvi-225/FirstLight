@@ -1,0 +1,252 @@
+"""evaluate_hypotheses node - deterministic hypothesis scoring.
+
+Rules map hypothesis keywords to evidence signals. Facts (evidence) and
+interpretations (hypotheses) stay separate; nothing is invented.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from src.agent.state import EvidenceItem, Hypothesis, InvestigationState
+
+
+def _evidence(state: InvestigationState) -> list[EvidenceItem]:
+    return state.get("collected_evidence") or []
+
+
+def _by_tool(state: InvestigationState, tool: str) -> list[EvidenceItem]:
+    return [e for e in _evidence(state) if e.tool == tool]
+
+
+def _by_source(state: InvestigationState, source: str) -> list[EvidenceItem]:
+    return [e for e in _evidence(state) if e.source == source]
+
+
+def _loki_error_count(state: InvestigationState) -> int:
+    n = 0
+    for e in _by_source(state, "loki"):
+        for en in (e.data.get("entries") or []):
+            pf = en.get("parsed_fields") or {}
+            if pf.get("level") == "error" or (pf.get("status") or 0) >= 500:
+                n += 1
+    return n
+
+
+def _metric_signal(state: InvestigationState, needle: str) -> bool:
+    """True if any prometheus evidence query mentions `needle` and has signal."""
+    for e in _by_source(state, "prometheus"):
+        if needle in e.query:
+            data = (e.data.get("data") or {})
+            for series in data.get("result") or []:
+                v = series.get("value")
+                if v and v[1] not in ("0", "0.0"):
+                    return True
+                for _, val in series.get("values") or []:
+                    try:
+                        if float(val) != 0.0:
+                            return True
+                    except (TypeError, ValueError):
+                        pass
+    return False
+
+
+def _active_fault_names(state: InvestigationState) -> list[str]:
+    names = []
+    for e in _by_tool(state, "shoppulse_fault_catalog"):
+        for f in e.data.get("active_faults") or []:
+            names.append(f.get("name", "?"))
+    return names
+
+
+def _commits_count(state: InvestigationState) -> int:
+    total = 0
+    for e in _by_tool(state, "github_get_commits"):
+        total += len(e.data.get("commits") or [])
+    return total
+
+
+def _health_degraded(state: InvestigationState) -> bool:
+    for e in _by_tool(state, "shoppulse_health"):
+        health = e.data.get("health") or e.data
+        checks = health.get("checks") or {}
+        if health.get("status") not in (None, "ok"):
+            return True
+        if (checks.get("database") or {}).get("ok") is False:
+            return True
+    return False
+
+
+# --- signal evaluators: return (support_count, contradiction_flag) ---
+def _signals_fault(state: InvestigationState) -> tuple[int, bool]:
+    support = 0
+    active = _active_fault_names(state)
+    if active:
+        support += 2  # direct observation
+    if _metric_signal(state, "shoppulse_faults_active"):
+        support += 1
+    # fault_events logs
+    for e in _by_source(state, "loki"):
+        for en in (e.data.get("entries") or []):
+            line = en.get("line", "")
+            if "fault activated" in line or "fault deactivated" in line:
+                support += 1
+                break
+    # explicit contradiction: catalog ran successfully and showed zero active
+    # faults AND no fault log lines -> strong refutation
+    catalog_ran = bool(_by_tool(state, "shoppulse_fault_catalog"))
+    fault_logs = any(
+        "fault" in en.get("line", "").lower()
+        for e in _by_source(state, "loki")
+        for en in (e.data.get("entries") or [])
+    )
+    contradicted = catalog_ran and not active and not fault_logs
+    return support, contradicted
+
+
+def _signals_deploy(state: InvestigationState) -> tuple[int, bool]:
+    support = 0
+    commits = _commits_count(state)
+    if commits > 0:
+        support += 1
+    if _by_tool(state, "github_get_commit_details"):
+        support += 1
+    # build info present means we can compare sha (weak signal)
+    if _by_tool(state, "shoppulse_build_info"):
+        support += 0  # informational only
+    contradicted = commits == 0 and bool(_by_tool(state, "github_get_commits"))
+    return support, contradicted
+
+
+def _signals_db(state: InvestigationState) -> tuple[int, bool]:
+    support = 0
+    if _metric_signal(state, "shoppulse_db_pool_waiting_queries"):
+        support += 2
+    if _metric_signal(state, "shoppulse_db_query_duration_seconds"):
+        support += 1
+    if _metric_signal(state, "shoppulse_db_queries_total"):
+        support += 1
+    for e in _by_tool(state, "shoppulse_health"):
+        checks = (e.data.get("health") or e.data).get("checks") or {}
+        if (checks.get("database") or {}).get("ok") is False:
+            support += 2
+    contradicted = _health_degraded(state) is False and not support
+    return support, contradicted
+
+
+def _signals_payment(state: InvestigationState) -> tuple[int, bool]:
+    support = 0
+    if _metric_signal(state, "shoppulse_payment_failures_total"):
+        support += 2
+    if _metric_signal(state, "shoppulse_payment_requests_total"):
+        support += 1
+    for e in _by_source(state, "loki"):
+        if 'container="shoppulse-payment"' in e.query:
+            if (e.data.get("entries") or []):
+                support += 1
+    return support, False
+
+
+def _signals_container(state: InvestigationState) -> tuple[int, bool]:
+    support = 0
+    if _metric_signal(state, "container_cpu_usage_seconds_total"):
+        support += 1
+    if _metric_signal(state, "container_memory_working_set_bytes"):
+        support += 1
+    # 'up' metric zero for a job would show in prometheus evidence
+    for e in _by_source(state, "prometheus"):
+        if '"up"' in e.query or e.query.endswith('"up"'):
+            data = (e.data.get("data") or {})
+            for s in data.get("result") or []:
+                v = s.get("value")
+                if v and v[1] == "0":
+                    support += 2
+    if _health_degraded(state):
+        support += 1
+    return support, False
+
+
+def _signals_job(state: InvestigationState) -> tuple[int, bool]:
+    support = 0
+    if _metric_signal(state, "shoppulse_job_failures_total"):
+        support += 2
+    if _metric_signal(state, "shoppulse_jobs_processed_total"):
+        support += 1
+    if _metric_signal(state, "shoppulse_job_last_success_timestamp_seconds"):
+        support += 1
+    return support, False
+
+
+def _signals_latency(state: InvestigationState) -> tuple[int, bool]:
+    support = 0
+    if _metric_signal(state, "shoppulse_http_request_duration_seconds"):
+        support += 1
+    if _metric_signal(state, "shoppulse_db_query_duration_seconds"):
+        support += 1
+    if _metric_signal(state, "shoppulse_db_pool_waiting_queries"):
+        support += 1
+    return support, False
+
+
+def _signals_generic(state: InvestigationState) -> tuple[int, bool]:
+    support = 0
+    if _loki_error_count(state) > 0:
+        support += 1
+    if _metric_signal(state, "shoppulse_http_errors_total"):
+        support += 1
+    if _metric_signal(state, "shoppulse_http_requests_total"):
+        support += 0  # volume alone is not a fault signal
+    return support, False
+
+
+_RULES: list[tuple[tuple[str, ...], Any]] = [
+    (("fault", "injection"), _signals_fault),
+    (("deploy", "commit", "regression", "build", "release", "configuration"), _signals_deploy),
+    (("database", " db", "postgres", "pool", "query", "lock"), _signals_db),
+    (("payment", "checkout", "charge", "order payload"), _signals_payment),
+    (("container", "cpu", "memory", "resource", "crash", "image", "startup"), _signals_container),
+    (("job", "worker", "queue", "background", "retry"), _signals_job),
+    (("latency", "slow", "delay", "timeout", "contention"), _signals_latency),
+    (("dependency", "downstream"), _signals_generic),
+]
+
+
+def _score_hypothesis(state: InvestigationState, h: Hypothesis) -> None:
+    text = h.description.lower()
+    evaluator = _signals_generic
+    for keywords, fn in _RULES:
+        if any(k in text for k in keywords):
+            evaluator = fn
+            break
+    support, contradicted = evaluator(state)
+
+    # gather supporting evidence ids for the report
+    supporting_ids = [e.id for e in _evidence(state)][:20]
+
+    if contradicted and support == 0:
+        h.status = "refuted"
+        h.confidence_contribution = 0.0
+    elif support >= 2:
+        h.status = "supported"
+        h.confidence_contribution = min(0.3, 0.1 * support)
+        h.supporting = supporting_ids[:10]
+    elif support == 1:
+        h.status = "inconclusive"
+        h.confidence_contribution = 0.05
+    else:
+        h.status = "inconclusive"
+        h.confidence_contribution = 0.0
+
+
+async def evaluate(state: InvestigationState) -> dict[str, Any]:
+    """Score each hypothesis against collected evidence."""
+    hypotheses = [Hypothesis(**h) if isinstance(h, dict) else h
+                  for h in (state.get("investigation_hypotheses") or [])]
+    for h in hypotheses:
+        _score_hypothesis(state, h)
+
+    return {
+        "investigation_hypotheses": hypotheses,
+        "iteration": (state.get("iteration") or 0) + 1,
+    }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from src.agent.context import current_executor
 from src.agent.state import EvidenceItem, InvestigationState
 from src.agent.tools.executor import McpExecutor
 from src.agent.tools.queries import build_plan
@@ -17,12 +18,12 @@ async def collect_deployment_changes(
 ) -> dict[str, Any]:
     """Collect deployment evidence: commits inside the investigation window
     and details of the most recent one. Read-only GitHub access."""
-    own_executor = executor is None
-    ex = executor or McpExecutor.from_settings()
+    ex = executor or current_executor()
+    own_executor = ex is None
+    if own_executor:
+        ex = McpExecutor.from_settings()
+        await ex.__aenter__()
     try:
-        if own_executor:
-            await ex.__aenter__()
-
         update = await collect_plan(state, ex, "deploy", "github")
 
         # Resolve deferred "latest commit detail" call if planned

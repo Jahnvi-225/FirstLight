@@ -290,6 +290,44 @@ Or use the **MCP Inspector**: `npx @modelcontextprotocol/inspector` then connect
 
 Tests: `pytest tests/agent` (mocked executor) — nodes never import connectors directly; all data flows through MCP.
 
+### Investigation graph (Milestone 4.3)
+
+`src/agent/graph.py` compiles a deterministic LangGraph `StateGraph`:
+
+`initialize → classify → plan → collect_metrics → collect_logs → collect_app_health → collect_deploy → correlate → evaluate → (bounded refine loop) → root_cause → recommendations → finalize`
+
+- One shared `McpExecutor`/MCP session per run via `src/agent/context.py` (`use_executor`).
+- `MAX_ITERATIONS=2`, `TOOL_BUDGET=40`; cached tool results are not re-stored as evidence.
+- Deterministic classification, hypothesis scoring, correlation findings and the confidence rubric — no LLM.
+
+Run a manual investigation (requires OpsPilot + ShopPulse stack running):
+
+```powershell
+cd C:\Users\JahnviD\FirstLight\backend
+.\.venv\Scripts\python -m src.agent.runner --type api_failure --description "API returning 500s" --window-minutes 30
+```
+
+### Investigation REST API (Milestone 4.4)
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/investigations` | Submit an incident, get a structured RCA report |
+| GET | `/api/v1/investigations/health` | Engine + MCP connectivity (runs no investigation) |
+
+Example request:
+
+```powershell
+curl -X POST http://localhost:8000/api/v1/investigations `
+  -H "content-type: application/json" `
+  -d '{"incident_type":"api_failure","incident_description":"Orders API returning 500 errors","severity":"high","investigation_window_minutes":15}'
+```
+
+Response fields: `incident_id`, `incident_type`, `severity`, `investigation_status`, `evidence_count`, `tool_call_count`, `investigation_iterations`, `probable_root_cause`, `confidence`, `supporting_evidence`, `contradictory_evidence`, `recommendations`, `investigation_timeline`, `investigation_errors`, `investigation_summary`, `execution_duration_seconds`.
+
+Or use Swagger UI: http://localhost:8000/docs → `investigations` tag → `POST /api/v1/investigations` → Try it out.
+
+**Limits:** window 5–1440 min (default 60); overall timeout `INVESTIGATION_TIMEOUT_SECONDS` (default 120s); MCP down → `503 MCP_UNAVAILABLE`; timeout → `504`; internal error → `500` (details logged server-side only). Each request runs its own MCP session — concurrent investigations are isolated. Local-dev only: no auth, do not expose publicly.
+
 ## Design notes
 
 - **Read-only**: connectors only issue GET requests to monitoring APIs.

@@ -198,9 +198,24 @@ def build_plan(state: InvestigationState) -> dict[str, list[dict[str, Any]]]:
     app_names = list(dict.fromkeys(_BASE_APP + extras["app"]))
     deploy_names = extras["deploy"]
 
-    return {
+    plan = {
         "metrics": [_metric_call(n, state) for n in metric_names],
         "logs": [_log_call(n, state) for n in log_names],
         "app": [_app_call(n, state) for n in app_names],
         "deploy": [_deploy_call(n, state) for n in deploy_names],
     }
+
+    # Refinement pass (iteration >= 1): broaden coverage modestly. The
+    # executor cache dedupes anything already fetched.
+    if (state.get("iteration") or 0) >= 1:
+        existing_log_queries = {c["arguments"].get("query") for c in plan["logs"]}
+        if LOGQL["all_shoppulse"] not in existing_log_queries:
+            plan["logs"].append(_log_call("all_shoppulse", state))
+        existing_metric_queries = {c["arguments"].get("query") for c in plan["metrics"]}
+        if PROMQL["http_latency_p99"] not in existing_metric_queries:
+            plan["metrics"].append(_metric_call("http_latency_p99", state))
+        deploy_tools = {c["tool"] for c in plan["deploy"]}
+        if "github_get_commits" not in deploy_tools:
+            plan["deploy"].append(_deploy_call("github_commits", state))
+
+    return plan

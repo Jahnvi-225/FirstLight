@@ -27,6 +27,7 @@ class Settings(BaseSettings):
 
     http_timeout_seconds: float = 10.0
     mcp_url: str = "http://localhost:8000/mcp/"
+    investigation_timeout_seconds: float = 120.0
 
 
 @lru_cache

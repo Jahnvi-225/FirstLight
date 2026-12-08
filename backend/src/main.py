@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from src.api.routes import github, health, logs, metrics, shoppulse
+from src.api.routes import github, health, investigations, logs, metrics, shoppulse
 from src.config.settings import get_settings
 from src.mcp_server.server import mcp
 
@@ -30,6 +30,7 @@ app.include_router(metrics.router)
 app.include_router(logs.router)
 app.include_router(shoppulse.router)
 app.include_router(github.router)
+app.include_router(investigations.router)
 
 # MCP server over Streamable HTTP at /mcp (read-only tools only).
 app.mount("/mcp", mcp.streamable_http_app(streamable_http_path="/"))

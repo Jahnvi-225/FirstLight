@@ -50,6 +50,11 @@ async def collect_plan(
         result = await executor.call(tool, args)
         calls += 1 if not result.cached else 0
 
+        # Cached results were already stored as evidence on the first pass;
+        # skip re-recording to avoid duplicate evidence items.
+        if result.cached:
+            continue
+
         window = state.get("investigation_window")
         if result.ok:
             payload = result.result if isinstance(result.result, dict) else {"value": result.result}
