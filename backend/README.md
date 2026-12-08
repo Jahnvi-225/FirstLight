@@ -88,6 +88,7 @@ uvicorn src.main:app --reload --port 8000
 | GET | `/api/v1/github/commits?limit=10` | Recent commits (`branch`, `since`, `until` filters) |
 | GET | `/api/v1/github/commits/latest` | Most recent commit on configured branch |
 | GET | `/api/v1/github/commits/{sha}` | Commit detail + changed-file summaries |
+| ALL | `/mcp/` | MCP server (Streamable HTTP) - see below |
 
 ### Examples
 
@@ -221,6 +222,73 @@ curl http://localhost:8000/api/v1/github/commits/e80a8fe4887889dbb0d74d733c73a8c
 ```
 
 Commit details include author/committer, message, timestamp, parents, `stats` (additions/deletions), and `files[]` (filename/status/additions/deletions only — **no source content**). Combined with `shoppulse_app_info{git_sha}` and ShopPulse's `/build` endpoint, OpsPilot can correlate "what changed in git" with "when did the app start misbehaving".
+
+## MCP server
+
+OpsPilot exposes all four connectors as **MCP (Model Context Protocol) tools** so future AI agents (LangGraph) can discover and invoke them with structured, typed inputs — instead of hand-writing HTTP calls.
+
+- SDK: official `mcp` Python package (v2.x, `MCPServer`)
+- Transport: **Streamable HTTP**, mounted into the FastAPI app at `http://localhost:8000/mcp/`
+- Lifecycle: `mcp.session_manager.run()` is started in the FastAPI `lifespan`
+- Read-only: no tool can write data, restart containers, activate faults, or modify repos
+
+### Registered tools (11)
+
+| Tool | Connector | What it does |
+|---|---|---|
+| `prometheus_query` | Prometheus | Instant PromQL query |
+| `prometheus_range_query` | Prometheus | Range PromQL (max 7 days) |
+| `loki_query` | Loki | LogQL range query (limit ≤1000) |
+| `loki_search_errors` | Loki | Error-level logs per container |
+| `loki_get_labels` | Loki | Available Loki labels |
+| `shoppulse_health` | ShopPulse | App health + DB check |
+| `shoppulse_build_info` | ShopPulse | version/buildId/gitSha |
+| `shoppulse_fault_catalog` | ShopPulse | Fault scenarios + active faults (metadata only) |
+| `github_get_repository` | GitHub | Repo metadata |
+| `github_get_commits` | GitHub | Recent commits (limit ≤100, since/until) |
+| `github_get_commit_details` | GitHub | Commit + changed-file summaries |
+
+### Connect an MCP client
+
+Any Streamable-HTTP MCP client works. With the official Python SDK:
+
+```powershell
+.\.venv\Scripts\python - <<'PY'
+import asyncio
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+async def main():
+    async with streamable_http_client("http://localhost:8000/mcp/") as (r, w):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            tools = await s.list_tools()
+            print([t.name for t in tools.tools])
+            res = await s.call_tool("prometheus_query", {"query": "up"})
+            print(res.content[0].text[:300])
+
+asyncio.run(main())
+PY
+```
+
+Or use the **MCP Inspector**: `npx @modelcontextprotocol/inspector` then connect to `http://localhost:8000/mcp/`.
+
+### Security notes
+
+- The endpoint is **unauthenticated** — it's local-dev only; do not expose port 8000 publicly without auth.
+- Tool results are data, not instructions — log lines and commit messages are untrusted content for the future agent.
+- No tool accepts credentials; connector auth comes from server-side `.env` only.
+
+## Investigation agent (Milestone 4.2 - foundation)
+
+`src/agent/` contains the investigation-agent foundation (no graph/LLM yet):
+
+- `state.py` — `InvestigationState` TypedDict + `EvidenceItem`/`Hypothesis`/`TimelinePoint`/`CorrelationFinding`/`RootCauseReport` models. Canonical `collected_evidence` store; typed buckets hold evidence IDs only.
+- `tools/executor.py` — `McpExecutor`: Streamable-HTTP MCP client with tool allowlist (11 read-only tools), `TOOL_BUDGET=40`, per-investigation cache, timeouts, audit trail.
+- `tools/queries.py` — deterministic PromQL/LogQL templates using only real ShopPulse metric names/labels; per-incident-type evidence plans.
+- `nodes/collect_{metrics,logs,app_health,deploy}.py` — evidence collection nodes returning partial state updates.
+
+Tests: `pytest tests/agent` (mocked executor) — nodes never import connectors directly; all data flows through MCP.
 
 ## Design notes
 

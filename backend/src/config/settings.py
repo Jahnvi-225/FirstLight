@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     github_token: str = ""
 
     http_timeout_seconds: float = 10.0
+    mcp_url: str = "http://localhost:8000/mcp/"
 
 
 @lru_cache
