@@ -228,13 +228,18 @@ def _score_hypothesis(state: InvestigationState, h: Hypothesis) -> None:
             break
     support, contradicted = evaluator(state)
 
+    # The generic catch-all evaluator produces weak signals; require stronger
+    # evidence before declaring "supported" (prevents over-claiming RCA on
+    # ambiguous incidents - found by evaluation scenario insufficient_evidence).
+    threshold = 3 if evaluator is _signals_generic else 2
+
     # gather supporting evidence ids for the report
     supporting_ids = [e.id for e in _evidence(state)][:20]
 
     if contradicted and support == 0:
         h.status = "refuted"
         h.confidence_contribution = 0.0
-    elif support >= 2:
+    elif support >= threshold:
         h.status = "supported"
         h.confidence_contribution = min(0.3, 0.1 * support)
         h.supporting = supporting_ids[:10]

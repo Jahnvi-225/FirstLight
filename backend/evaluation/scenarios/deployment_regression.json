@@ -1,0 +1,19 @@
+{
+  "id": "deployment_regression",
+  "title": "Deployment regression - errors after release",
+  "description": "Errors started appearing right after the latest deployment went out.",
+  "submit": {"incident_type": "deployment_regression", "severity": "high", "window_minutes": 60},
+  "expected": {
+    "incident_type": ["deployment_regression"],
+    "affected_services_any": ["api"],
+    "evidence_sources": ["github", "shoppulse", "prometheus"],
+    "root_cause_categories": ["deployment", "fault_injection", "undetermined"],
+    "contradicting_signals": ["no commits inside investigation window"],
+    "expect_undetermined": false
+  },
+  "setup": {
+    "fault": "deploymentRegression",
+    "config": {"routes": ["/api/products"], "statusCode": 500},
+    "traffic": [{"method": "GET", "path": "/api/products"}]
+  }
+}

@@ -72,6 +72,7 @@ class InvestigationResponse(BaseModel):
     investigation_errors: list[str] = Field(default_factory=list)
     investigation_summary: str = ""
     execution_duration_seconds: float = 0.0
+    persisted: bool = True
 
 
 class InvestigationErrorResponse(BaseModel):
@@ -88,3 +89,49 @@ class InvestigationHealthResponse(BaseModel):
     mcp_reachable: bool
     mcp_tools_available: int = 0
     detail: str | None = None
+
+
+class InvestigationListItem(BaseModel):
+    """Summary row for investigation history."""
+
+    id: str
+    incident_type: str
+    incident_description: str
+    severity: str
+    status: str
+    mode: str
+    affected_services: list[str] = Field(default_factory=list)
+    created_at: float
+    duration_seconds: float | None = None
+    confidence: float | None = None
+    probable_root_cause: str = ""
+
+
+class InvestigationListResponse(BaseModel):
+    items: list[InvestigationListItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class InvestigationDetailResponse(BaseModel):
+    """Full stored investigation incl. report and evidence."""
+
+    id: str
+    incident_type: str
+    incident_description: str
+    severity: str
+    status: str
+    mode: str
+    llm_provider: str | None = None
+    affected_services: list[str] = Field(default_factory=list)
+    started_at: float
+    completed_at: float | None = None
+    duration_seconds: float | None = None
+    created_at: float
+    tool_call_count: int = 0
+    iterations: int = 0
+    llm_assisted_stages: list[str] = Field(default_factory=list)
+    investigation_errors: list[str] = Field(default_factory=list)
+    report: dict | None = None
+    evidence: list[dict] = Field(default_factory=list)

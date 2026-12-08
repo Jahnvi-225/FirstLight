@@ -1,0 +1,15 @@
+{
+  "id": "insufficient_evidence",
+  "title": "Insufficient evidence - no data in window",
+  "description": "Strange behaviour reported but the investigation window contains no matching telemetry.",
+  "submit": {"incident_type": "unknown", "severity": "low", "window_minutes": 5},
+  "expected": {
+    "incident_type": ["unknown"],
+    "affected_services_any": [],
+    "evidence_sources": [],
+    "root_cause_categories": ["undetermined"],
+    "contradicting_signals": [],
+    "expect_undetermined": true
+  },
+  "setup": {"fault": null, "config": {}, "traffic": []}
+}

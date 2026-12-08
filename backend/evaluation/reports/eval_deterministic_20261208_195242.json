@@ -1,0 +1,87 @@
+{
+  "mode": "deterministic",
+  "live": false,
+  "repeat": 1,
+  "duration_seconds": 18.73,
+  "aggregate": {
+    "scenarios": 2,
+    "completed": 2,
+    "classification": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "services": {
+      "passed": 0,
+      "total": 0,
+      "rate": null
+    },
+    "evidence_sources": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1.0
+    },
+    "root_cause_category": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "abstention": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "citation_validity_mean": 0.0,
+    "unsupported_claims_total": 0,
+    "mean_duration_seconds": 9.1,
+    "mean_tool_calls": 15.5,
+    "mean_iterations": 2.0,
+    "total_evidence": 31
+  },
+  "scores": [
+    {
+      "scenario_id": "insufficient_evidence",
+      "mode": "deterministic",
+      "completed": true,
+      "error": null,
+      "classification_correct": true,
+      "services_correct": null,
+      "evidence_sources_covered": null,
+      "root_cause_category_correct": true,
+      "abstention_correct": true,
+      "citation_validity": null,
+      "unsupported_claims": 0,
+      "duration_seconds": 12.84,
+      "tool_calls": 18,
+      "iterations": 2,
+      "evidence_count": 18,
+      "actual_incident_type": "unknown",
+      "actual_root_cause": "Undetermined - collected evidence is insufficient to identify a probable root cause. See missing_evidence in the report.",
+      "actual_root_cause_category": "undetermined",
+      "missing_evidence": [],
+      "investigation_errors": []
+    },
+    {
+      "scenario_id": "unknown_ambiguous",
+      "mode": "deterministic",
+      "completed": true,
+      "error": null,
+      "classification_correct": true,
+      "services_correct": null,
+      "evidence_sources_covered": true,
+      "root_cause_category_correct": true,
+      "abstention_correct": true,
+      "citation_validity": null,
+      "unsupported_claims": 0,
+      "duration_seconds": 5.36,
+      "tool_calls": 13,
+      "iterations": 2,
+      "evidence_count": 13,
+      "actual_incident_type": "latency",
+      "actual_root_cause": "Undetermined - collected evidence is insufficient to identify a probable root cause. See missing_evidence in the report.",
+      "actual_root_cause_category": "undetermined",
+      "missing_evidence": [],
+      "investigation_errors": []
+    }
+  ]
+}

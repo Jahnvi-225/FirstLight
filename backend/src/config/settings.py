@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.0-flash"
     llm_timeout_seconds: float = 30.0
     llm_max_evidence_items: int = 30
+    # Persistence (isolated OpsPilot database - never the ShopPulse DB)
+    database_url: str = "postgresql+asyncpg://opspilot:opspilot@localhost:5433/opspilot"
+    evidence_payload_max_bytes: int = 51200  # 50KB per evidence item
 
 
 @lru_cache

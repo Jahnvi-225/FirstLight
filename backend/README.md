@@ -362,6 +362,45 @@ LLM_TIMEOUT_SECONDS=30
 $env:LLM_ENABLED="true"; .\.venv\Scripts\python -m src.agent.runner --type api_failure --description "500s"
 ```
 
+### Persistence (Milestone 5.1)
+
+Completed investigations are stored in a **dedicated OpsPilot PostgreSQL** — completely separate from the ShopPulse application database.
+
+**Architecture:**
+
+- `src/persistence/models.py` — 3 tables: `investigations` (identity, lifecycle, execution metadata), `investigation_reports` (1:1 RCA output), `investigation_evidence` (canonical evidence rows, surrogate PK + `(investigation_id, id)` unique constraint, payloads capped at `EVIDENCE_PAYLOAD_MAX_BYTES`)
+- `src/persistence/db.py` — async engine/session lifecycle (`session_scope` = commit-on-success/rollback-on-error)
+- `src/persistence/repository.py` — parameterized CRUD: create, status update, atomic report+evidence save, get-by-id, paginated/filtered list
+- Alembic migrations in `alembic/` (`alembic upgrade head`)
+
+**Local DB setup:**
+
+```powershell
+cd C:\Users\JahnviD\FirstLight\backend
+docker compose up -d          # opspilot-db on localhost:5433
+.\.venv\Scripts\alembic upgrade head
+```
+
+`.env`: `DATABASE_URL=postgresql+asyncpg://opspilot:opspilot@localhost:5433/opspilot`
+
+**Endpoints:**
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/investigations` | Run + persist investigation (`persisted: true/false` in response) |
+| GET | `/api/v1/investigations` | History — `?limit&offset&incident_type&status&since&until`, newest first |
+| GET | `/api/v1/investigations/{id}` | Full detail: report + evidence + execution metadata |
+| GET | `/api/v1/investigations/health` | Engine + MCP + DB connectivity |
+
+```powershell
+curl "http://localhost:8000/api/v1/investigations?limit=10&incident_type=api_failure"
+curl "http://localhost:8000/api/v1/investigations/inv_11aa367e3980"
+```
+
+**Failure semantics:** DB down at start → `503 DATABASE_UNAVAILABLE` (no investigation runs). Engine failure → record marked `failed` with diagnostics. Post-run persistence failure → `persisted: false` in response (result still returned; never fabricates success). Evidence payloads capped ~50KB; no credentials stored.
+
+**Retention:** no auto-purge yet — manual `DELETE`/partitioning is a future ops concern; evidence `data` JSON is size-capped.
+
 ## Design notes
 
 - **Read-only**: connectors only issue GET requests to monitoring APIs.

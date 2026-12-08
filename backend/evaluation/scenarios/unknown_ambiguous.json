@@ -1,0 +1,15 @@
+{
+  "id": "unknown_ambiguous",
+  "title": "Unknown incident - vague operator report, healthy system",
+  "description": "Users reported the site felt slow yesterday afternoon but nothing is failing now.",
+  "submit": {"incident_type": "unknown", "severity": "low", "window_minutes": 120},
+  "expected": {
+    "incident_type": ["unknown", "latency"],
+    "affected_services_any": [],
+    "evidence_sources": ["prometheus", "loki", "shoppulse"],
+    "root_cause_categories": ["undetermined", "performance", "fault_injection"],
+    "contradicting_signals": [],
+    "expect_undetermined": true
+  },
+  "setup": {"fault": null, "config": {}, "traffic": []}
+}

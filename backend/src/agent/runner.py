@@ -23,8 +23,15 @@ from src.agent.state import InvestigationState
 from src.agent.tools.executor import McpExecutor
 
 
-async def run_investigation(payload: dict[str, Any]) -> dict[str, Any]:
-    """Run a full investigation. `payload` seeds the initial state."""
+async def run_investigation(
+    payload: dict[str, Any],
+    llm_override: Any | None = None,
+) -> dict[str, Any]:
+    """Run a full investigation. `payload` seeds the initial state.
+
+    `llm_override`: pass a provider (or DisabledProvider) to force a mode;
+    None -> configured provider from settings/env.
+    """
     graph = build_investigation_graph()
     state: InvestigationState = {
         "incident_id": payload.get("incident_id"),
@@ -36,7 +43,7 @@ async def run_investigation(payload: dict[str, Any]) -> dict[str, Any]:
         "affected_services": payload.get("affected_services") or [],
     }
 
-    llm = get_llm_provider()
+    llm = llm_override if llm_override is not None else get_llm_provider()
     async with McpExecutor.from_settings() as executor:
         async with use_executor(executor), use_llm(llm):
             result = await graph.ainvoke(state)
@@ -55,6 +62,22 @@ async def run_investigation(payload: dict[str, Any]) -> dict[str, Any]:
         "errors": result.get("investigation_errors") or [],
         "llm_assisted_stages": result.get("llm_assisted_stages") or [],
         "llm_provider": getattr(llm, "name", "none"),
+        "evidence_sources": sorted({
+            e.source for e in (result.get("collected_evidence") or [])
+        }),
+        "evidence_ids": [e.id for e in (result.get("collected_evidence") or [])],
+        # full serialized evidence for persistence (payloads already capped)
+        "evidence": [
+            e.model_dump() if hasattr(e, "model_dump") else dict(e)
+            for e in (result.get("collected_evidence") or [])
+        ],
+        "hypotheses": [
+            {
+                "description": h.description if hasattr(h, "description") else h.get("description"),
+                "status": h.status if hasattr(h, "status") else h.get("status"),
+            }
+            for h in (result.get("investigation_hypotheses") or [])
+        ],
     }
 
 

@@ -1,0 +1,19 @@
+{
+  "id": "api_latency_products",
+  "title": "API latency - product catalog responses slow",
+  "description": "Product catalog API responses have become very slow, taking 5-10 seconds.",
+  "submit": {"incident_type": "latency", "severity": "medium", "window_minutes": 15},
+  "expected": {
+    "incident_type": ["latency"],
+    "affected_services_any": ["api"],
+    "evidence_sources": ["prometheus", "loki"],
+    "root_cause_categories": ["performance", "fault_injection", "database", "undetermined"],
+    "contradicting_signals": ["p95 latency at baseline"],
+    "expect_undetermined": false
+  },
+  "setup": {
+    "fault": "apiLatency",
+    "config": {"routes": ["/api/products"], "delayMs": 6000},
+    "traffic": [{"method": "GET", "path": "/api/products"}]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "db_slow_queries",
+  "title": "Database performance - every query delayed",
+  "description": "API responses are slow because database queries are taking unusually long.",
+  "submit": {"incident_type": "db_issue", "severity": "medium", "window_minutes": 15},
+  "expected": {
+    "incident_type": ["db_issue", "latency"],
+    "affected_services_any": ["db", "api"],
+    "evidence_sources": ["prometheus", "loki"],
+    "root_cause_categories": ["database", "performance", "fault_injection", "undetermined"],
+    "contradicting_signals": ["db query duration at baseline"],
+    "expect_undetermined": false
+  },
+  "setup": {
+    "fault": "slowQuery",
+    "config": {"delayMsPerQuery": 400},
+    "traffic": [{"method": "GET", "path": "/api/products"}]
+  }
+}

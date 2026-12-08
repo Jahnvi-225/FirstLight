@@ -1,0 +1,19 @@
+{
+  "id": "api_failure_orders_500",
+  "title": "API failure - orders endpoint returns HTTP 500",
+  "description": "Orders API is returning HTTP 500 errors on checkout for the last few minutes.",
+  "submit": {"incident_type": "api_failure", "severity": "high", "window_minutes": 15},
+  "expected": {
+    "incident_type": ["api_failure", "api_5xx"],
+    "affected_services_any": ["api"],
+    "evidence_sources": ["prometheus", "loki", "shoppulse"],
+    "root_cause_categories": ["fault_injection", "api_error", "deployment_regression", "undetermined"],
+    "contradicting_signals": ["no active faults reported by fault catalog"],
+    "expect_undetermined": false
+  },
+  "setup": {
+    "fault": "apiFailure",
+    "config": {"routes": ["/api/orders"], "statusCode": 500},
+    "traffic": [{"method": "GET", "path": "/api/orders"}, {"method": "GET", "path": "/api/orders"}, {"method": "GET", "path": "/api/orders"}]
+  }
+}

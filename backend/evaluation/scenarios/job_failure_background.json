@@ -1,0 +1,19 @@
+{
+  "id": "job_failure_background",
+  "title": "Background job failures - order processing jobs failing",
+  "description": "Background order-processing jobs are failing repeatedly and retries are exhausted.",
+  "submit": {"incident_type": "job_failure", "severity": "medium", "window_minutes": 30},
+  "expected": {
+    "incident_type": ["job_failure"],
+    "affected_services_any": ["api"],
+    "evidence_sources": ["prometheus", "loki"],
+    "root_cause_categories": ["job", "fault_injection", "undetermined"],
+    "contradicting_signals": ["job failure metrics at zero"],
+    "expect_undetermined": false
+  },
+  "setup": {
+    "fault": "jobFailure",
+    "config": {"failRate": 1.0, "delayMs": 100},
+    "traffic": []
+  }
+}

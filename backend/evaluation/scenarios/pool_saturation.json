@@ -1,0 +1,19 @@
+{
+  "id": "pool_saturation",
+  "title": "Connection pool saturation - DB pool exhausted",
+  "description": "Requests are timing out; database connection pool appears saturated under load.",
+  "submit": {"incident_type": "db_issue", "severity": "high", "window_minutes": 15},
+  "expected": {
+    "incident_type": ["db_issue", "latency"],
+    "affected_services_any": ["db", "api"],
+    "evidence_sources": ["prometheus", "loki"],
+    "root_cause_categories": ["database", "performance", "fault_injection", "undetermined"],
+    "contradicting_signals": ["pool waiting queries at zero"],
+    "expect_undetermined": false
+  },
+  "setup": {
+    "fault": "poolSaturation",
+    "config": {"maxConcurrent": 2},
+    "traffic": [{"method": "GET", "path": "/api/products"}, {"method": "GET", "path": "/api/products"}, {"method": "GET", "path": "/api/orders"}]
+  }
+}

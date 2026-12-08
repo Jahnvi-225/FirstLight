@@ -1,0 +1,19 @@
+{
+  "id": "db_unavailable",
+  "title": "Database unavailable - readiness fails",
+  "description": "Application readiness is failing; database connectivity appears broken.",
+  "submit": {"incident_type": "db_issue", "severity": "critical", "window_minutes": 15},
+  "expected": {
+    "incident_type": ["db_issue"],
+    "affected_services_any": ["db", "api"],
+    "evidence_sources": ["prometheus", "loki", "shoppulse"],
+    "root_cause_categories": ["database", "infrastructure", "undetermined"],
+    "contradicting_signals": ["database health check reports ok"],
+    "expect_undetermined": false
+  },
+  "setup": {
+    "fault": "dbUnavailable",
+    "config": {},
+    "traffic": [{"method": "GET", "path": "/api/health"}]
+  }
+}

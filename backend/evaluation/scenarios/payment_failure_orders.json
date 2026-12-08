@@ -1,0 +1,19 @@
+{
+  "id": "payment_failure_orders",
+  "title": "Payment failures - checkout payments erroring",
+  "description": "Customers cannot complete checkout; payment calls are failing with errors.",
+  "submit": {"incident_type": "payment_failure", "severity": "high", "window_minutes": 15},
+  "expected": {
+    "incident_type": ["payment_failure"],
+    "affected_services_any": ["payment", "api"],
+    "evidence_sources": ["prometheus", "loki"],
+    "root_cause_categories": ["payment", "fault_injection", "undetermined"],
+    "contradicting_signals": ["payment metrics at baseline"],
+    "expect_undetermined": false
+  },
+  "setup": {
+    "fault": "paymentFailure",
+    "config": {"mode": "error500"},
+    "traffic": [{"method": "POST", "path": "/api/orders", "body": {"userId": "eval-user", "items": [{"productId": "eval-prod", "quantity": 1}]}}]
+  }
+}
