@@ -4,6 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.agent.llm.assist import (
+    filter_evidence_ids,
+    generate_or_none,
+    llm_provider,
+)
+from src.agent.llm.prompts import recommendations_prompt
+from src.agent.llm.schemas import RecommendationResult
 from src.agent.state import InvestigationState
 
 _BASE_RECOMMENDATIONS = [
@@ -61,8 +68,37 @@ _BY_TYPE: dict[str, list[str]] = {
 
 
 async def generate_recommendations(state: InvestigationState) -> dict[str, Any]:
-    """Produce prioritized advisory recommendations. Never executed."""
+    """Produce prioritized advisory recommendations. Never executed.
+
+    LLM-assisted when available: items are validated (evidence IDs filtered
+    against the canonical store) and formatted with priority + rationale.
+    Falls back to the deterministic list on any failure.
+    """
     incident_type = (state.get("incident_type") or "unknown").lower()
     specific = _BY_TYPE.get(incident_type, _BY_TYPE["unknown"])
-    # Prioritize: type-specific first, then base guidance
-    return {"recommendations": [*specific, *_BASE_RECOMMENDATIONS]}
+    deterministic = [*specific, *_BASE_RECOMMENDATIONS]
+
+    provider = llm_provider()
+    if provider is not None:
+        system, user = recommendations_prompt(state)
+        result = await generate_or_none(
+            provider, system=system, user=user,
+            schema=RecommendationResult, stage="recommendations",
+        )
+        if result is not None and result.recommendations:
+            lines = []
+            for item in sorted(result.recommendations,
+                               key=lambda r: {"high": 0, "medium": 1, "low": 2}[r.priority]):
+                valid = filter_evidence_ids(state, item.evidence_ids)
+                cite = f" [evidence: {', '.join(valid[:3])}]" if valid else ""
+                rationale = f" - {item.rationale}" if item.rationale else ""
+                lines.append(f"[{item.priority.upper()}] {item.action}{rationale}{cite}")
+            if lines:
+                return {
+                    "recommendations": lines,
+                    "llm_assisted_stages": [
+                        *(state.get("llm_assisted_stages") or []), "recommendations"
+                    ],
+                }
+
+    return {"recommendations": deterministic}

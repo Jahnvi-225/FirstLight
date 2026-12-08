@@ -328,6 +328,40 @@ Or use Swagger UI: http://localhost:8000/docs → `investigations` tag → `POST
 
 **Limits:** window 5–1440 min (default 60); overall timeout `INVESTIGATION_TIMEOUT_SECONDS` (default 120s); MCP down → `503 MCP_UNAVAILABLE`; timeout → `504`; internal error → `500` (details logged server-side only). Each request runs its own MCP session — concurrent investigations are isolated. Local-dev only: no auth, do not expose publicly.
 
+### LLM-assisted reasoning (Milestone 4.5, optional)
+
+The deterministic engine works fully without an LLM. When enabled, Gemini assists four reasoning stages — it **never** queries infrastructure and **never** overrides deterministic governance.
+
+**Configuration (.env):**
+
+```env
+LLM_ENABLED=false            # master switch - default OFF
+GEMINI_API_KEY=              # from Google AI Studio; never committed
+GEMINI_MODEL=gemini-2.0-flash
+LLM_TIMEOUT_SECONDS=30
+```
+
+**LLM-assisted stages** (tracked in `llm_assisted_stages`):
+
+| Stage | What the LLM does | Governance |
+|---|---|---|
+| `classify` | Suggests type/severity/services | May only promote `unknown`→concrete type; schema-validated |
+| `evaluate` | Ranks hypotheses with reasoning | Can only promote inconclusive→supported **with ≥1 valid evidence ID**; invented IDs dropped |
+| `root_cause` | Drafts explanation + alternatives | Requires `evidence_sufficient` + valid citations, else deterministic text |
+| `recommendations` | Prioritized advisory items | Evidence IDs filtered; formatted `[HIGH] action - rationale [evidence: ids]` |
+
+**Safety model:** evidence is serialized into `<evidence>` JSON blocks declared UNTRUSTED in the system prompt; the model gets no tools, no credentials, no env vars; every cited evidence ID is validated against `collected_evidence`; deterministic confidence is always authoritative (LLM cannot change it); any provider error → silent deterministic fallback.
+
+**Commands:**
+
+```powershell
+# deterministic (default)
+.\.venv\Scripts\python -m src.agent.runner --type api_failure --description "500s"
+
+# LLM-assisted (set LLM_ENABLED=true + GEMINI_API_KEY in .env first)
+$env:LLM_ENABLED="true"; .\.venv\Scripts\python -m src.agent.runner --type api_failure --description "500s"
+```
+
 ## Design notes
 
 - **Read-only**: connectors only issue GET requests to monitoring APIs.

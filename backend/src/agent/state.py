@@ -44,6 +44,7 @@ class Hypothesis(BaseModel):
     contradicting: list[str] = Field(default_factory=list)
     status: Literal["open", "supported", "refuted", "inconclusive"] = "open"
     confidence_contribution: float = 0.0
+    llm_reasoning: str | None = None
 
 
 class TimelinePoint(BaseModel):
@@ -114,6 +115,7 @@ class InvestigationState(TypedDict, total=False):
     root_cause_report: RootCauseReport | None
     tool_call_count: int
     iteration: int
+    llm_assisted_stages: list[str]
 
 
 # ---------------------------------------------------------------------------

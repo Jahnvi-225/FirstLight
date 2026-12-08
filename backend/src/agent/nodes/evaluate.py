@@ -9,6 +9,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from src.agent.llm.assist import (
+    filter_evidence_ids,
+    generate_or_none,
+    llm_provider,
+)
+from src.agent.llm.prompts import evaluation_prompt
+from src.agent.llm.schemas import EvaluationResult
 from src.agent.state import EvidenceItem, Hypothesis, InvestigationState
 
 
@@ -240,13 +247,54 @@ def _score_hypothesis(state: InvestigationState, h: Hypothesis) -> None:
 
 
 async def evaluate(state: InvestigationState) -> dict[str, Any]:
-    """Score each hypothesis against collected evidence."""
+    """Score each hypothesis against collected evidence.
+
+    Deterministic scoring always runs. If an LLM is bound, its assessment
+    may PROMOTE an inconclusive hypothesis to supported - but only when it
+    cites at least one valid evidence ID. It can never refute a
+    deterministic result, invent evidence, or change confidence.
+    """
     hypotheses = [Hypothesis(**h) if isinstance(h, dict) else h
                   for h in (state.get("investigation_hypotheses") or [])]
     for h in hypotheses:
         _score_hypothesis(state, h)
 
-    return {
+    update: dict[str, Any] = {
         "investigation_hypotheses": hypotheses,
         "iteration": (state.get("iteration") or 0) + 1,
     }
+
+    provider = llm_provider()
+    if provider is not None:
+        system, user = evaluation_prompt(state)
+        result = await generate_or_none(
+            provider, system=system, user=user,
+            schema=EvaluationResult, stage="evaluate",
+        )
+        if result is not None:
+            by_desc = {h.description.strip().lower(): h for h in hypotheses}
+            used = False
+            for a in result.assessments:
+                h = by_desc.get(a.hypothesis.strip().lower())
+                if h is None:
+                    continue  # model referenced an unknown hypothesis - ignore
+                h.llm_reasoning = a.reasoning or None
+                valid_sup = filter_evidence_ids(state, a.supporting_evidence_ids)
+                valid_con = filter_evidence_ids(state, a.contradicting_evidence_ids)
+                h.supporting = list(dict.fromkeys([*h.supporting, *valid_sup]))[:20]
+                h.contradicting = list(dict.fromkeys([*h.contradicting, *valid_con]))[:20]
+                # conservative promotion only
+                if (
+                    h.status == "inconclusive"
+                    and a.verdict == "supported"
+                    and valid_sup
+                ):
+                    h.status = "supported"
+                    h.confidence_contribution = max(h.confidence_contribution, 0.1)
+                used = True
+            if used:
+                update["llm_assisted_stages"] = [
+                    *(state.get("llm_assisted_stages") or []), "evaluate"
+                ]
+
+    return update

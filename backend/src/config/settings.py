@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     http_timeout_seconds: float = 10.0
     mcp_url: str = "http://localhost:8000/mcp/"
     investigation_timeout_seconds: float = 120.0
+    # LLM-assisted reasoning (optional; deterministic engine is the fallback)
+    llm_enabled: bool = False
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+    llm_timeout_seconds: float = 30.0
+    llm_max_evidence_items: int = 30
 
 
 @lru_cache

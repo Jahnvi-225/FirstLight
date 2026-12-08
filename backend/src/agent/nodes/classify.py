@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.agent.llm.assist import generate_or_none, llm_provider
+from src.agent.llm.prompts import classification_prompt
+from src.agent.llm.schemas import ClassificationSuggestion
 from src.agent.state import Hypothesis, InvestigationState
 
 _KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
@@ -106,19 +109,49 @@ def _classify_severity(state: InvestigationState) -> str:
 
 
 async def classify(state: InvestigationState) -> dict[str, Any]:
-    """Classify incident type/severity deterministically and seed hypotheses."""
+    """Classify incident type/severity.
+
+    Deterministic keyword rules always run first. If an LLM provider is
+    bound and enabled, its suggestion may refine an 'unknown' type and
+    severity/services - but only values that pass schema validation.
+    On any LLM failure the deterministic result stands unchanged.
+    """
     incident_type = _classify_type(state)
     severity = _classify_severity(state)
     services = _SERVICES_BY_TYPE.get(incident_type, [])
+    llm_stages: list[str] = []
+
+    provider = llm_provider()
+    if provider is not None:
+        system, user = classification_prompt(state)
+        sugg = await generate_or_none(
+            provider, system=system, user=user,
+            schema=ClassificationSuggestion, stage="classify",
+        )
+        if sugg is not None:
+            # LLM may only promote 'unknown' -> a concrete type; it cannot
+            # override an operator-supplied or keyword-matched type.
+            if incident_type == "unknown" and sugg.incident_type != "unknown":
+                incident_type = sugg.incident_type
+                services = sugg.affected_services or _SERVICES_BY_TYPE.get(incident_type, [])
+            elif sugg.affected_services:
+                services = sugg.affected_services
+            severity = sugg.severity
+            llm_stages.append("classify")
 
     hypotheses = [
         Hypothesis(description=d)
         for d in _HYPOTHESES_BY_TYPE.get(incident_type, _HYPOTHESES_BY_TYPE["unknown"])
     ]
 
-    return {
+    update: dict[str, Any] = {
         "incident_type": incident_type,
         "severity": severity,  # type: ignore[typeddict-item]
         "affected_services": services,
         "investigation_hypotheses": hypotheses,
     }
+    if llm_stages:
+        update["llm_assisted_stages"] = [
+            *(state.get("llm_assisted_stages") or []), *llm_stages
+        ]
+    return update

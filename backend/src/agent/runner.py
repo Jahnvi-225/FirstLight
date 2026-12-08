@@ -16,8 +16,9 @@ import json
 import time
 from typing import Any
 
-from src.agent.context import use_executor
+from src.agent.context import use_executor, use_llm
 from src.agent.graph import build_investigation_graph
+from src.agent.llm.factory import get_llm_provider
 from src.agent.state import InvestigationState
 from src.agent.tools.executor import McpExecutor
 
@@ -35,8 +36,9 @@ async def run_investigation(payload: dict[str, Any]) -> dict[str, Any]:
         "affected_services": payload.get("affected_services") or [],
     }
 
+    llm = get_llm_provider()
     async with McpExecutor.from_settings() as executor:
-        async with use_executor(executor):
+        async with use_executor(executor), use_llm(llm):
             result = await graph.ainvoke(state)
 
     report = result.get("root_cause_report")
@@ -51,6 +53,8 @@ async def run_investigation(payload: dict[str, Any]) -> dict[str, Any]:
         "report": report.model_dump() if hasattr(report, "model_dump") else report,
         "summary": result.get("investigation_summary"),
         "errors": result.get("investigation_errors") or [],
+        "llm_assisted_stages": result.get("llm_assisted_stages") or [],
+        "llm_provider": getattr(llm, "name", "none"),
     }
 
 

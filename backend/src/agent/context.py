@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from typing import Any, AsyncIterator
 
 _executor_var: ContextVar[Any] = ContextVar("opspilot_mcp_executor", default=None)
+_llm_var: ContextVar[Any] = ContextVar("opspilot_llm_provider", default=None)
 
 
 @asynccontextmanager
@@ -26,3 +27,18 @@ async def use_executor(executor: Any) -> AsyncIterator[Any]:
 def current_executor() -> Any | None:
     """Return the executor bound to this async context, or None."""
     return _executor_var.get()
+
+
+@asynccontextmanager
+async def use_llm(provider: Any) -> AsyncIterator[Any]:
+    """Bind an LLM provider for the duration of an investigation."""
+    token = _llm_var.set(provider)
+    try:
+        yield provider
+    finally:
+        _llm_var.reset(token)
+
+
+def current_llm() -> Any | None:
+    """Return the LLM provider bound to this async context, or None."""
+    return _llm_var.get()
