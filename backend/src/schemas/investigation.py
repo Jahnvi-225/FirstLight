@@ -75,6 +75,26 @@ class InvestigationResponse(BaseModel):
     persisted: bool = True
 
 
+class InvestigationAcceptedResponse(BaseModel):
+    """202 response - investigation queued for background execution."""
+
+    investigation_id: str
+    status: str = "queued"
+    created_at: float | None = None
+
+
+class InvestigationStatusResponse(BaseModel):
+    """Lightweight job status for polling."""
+
+    investigation_id: str
+    status: str
+    created_at: float | None = None
+    started_at: float | None = None
+    completed_at: float | None = None
+    duration_seconds: float | None = None
+    error: str | None = None
+
+
 class InvestigationErrorResponse(BaseModel):
     """Structured error envelope for investigation failures."""
 

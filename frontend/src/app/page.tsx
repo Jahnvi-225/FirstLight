@@ -11,6 +11,7 @@ import type {
   PrometheusMatrix,
 } from "@/lib/types";
 import { Card, ConfidenceBar, EmptyState, ErrorState, Loading, SeverityBadge, StatusBadge } from "@/components/ui";
+import { useTheme } from "@/lib/theme";
 
 interface ChartPoint { t: number; [k: string]: number }
 
@@ -50,13 +51,15 @@ function rangeQuery(query: string, minutes = 30) {
 }
 
 const CHARTS = [
-  { key: "reqRate", label: "Request rate (req/s)", query: "sum(rate(shoppulse_http_requests_total[5m]))", color: "#34d399" },
-  { key: "errRate", label: "Error rate (err/s)", query: "sum(rate(shoppulse_http_errors_total[5m]))", color: "#f87171" },
-  { key: "p95", label: "Latency p95 (s)", query: "histogram_quantile(0.95, sum(rate(shoppulse_http_request_duration_seconds_bucket[5m])) by (le))", color: "#fbbf24" },
-  { key: "dbWait", label: "DB pool waiting", query: "shoppulse_db_pool_waiting_queries", color: "#a78bfa" },
+  { key: "reqRate", label: "Request rate (req/s)", query: "sum(rate(shoppulse_http_requests_total[5m]))", color: "#34d399", fill: "rgba(52,211,153,0.08)" },
+  { key: "errRate", label: "Error rate (err/s)", query: "sum(rate(shoppulse_http_errors_total[5m]))", color: "#fb7185", fill: "rgba(251,113,133,0.08)" },
+  { key: "p95", label: "Latency p95 (s)", query: "histogram_quantile(0.95, sum(rate(shoppulse_http_request_duration_seconds_bucket[5m])) by (le))", color: "#fbbf24", fill: "rgba(251,191,36,0.08)" },
+  { key: "dbWait", label: "DB pool waiting", query: "shoppulse_db_pool_waiting_queries", color: "#a78bfa", fill: "rgba(167,139,250,0.08)" },
 ];
 
 export default function OverviewPage() {
+  const [theme] = useTheme();
+  const light = theme === "light";
   const invHealth = useAsync(() => api.investigationHealth());
   const connHealth = useAsync(async () => {
     const names = ["prometheus", "loki", "shoppulse", "github"] as const;
@@ -82,17 +85,20 @@ export default function OverviewPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-xl font-semibold">Overview</h1>
-        <p className="text-sm text-gray-500">ShopPulse observability · AI investigation engine</p>
+        <h1 className="text-2xl font-bold accent-text">Overview</h1>
+        <p className="text-sm text-gray-500 mt-1">ShopPulse observability · AI investigation engine</p>
       </header>
 
       {/* top stat row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card><Stat label="Engine" value={ih ? (ih.status === "ok" ? "Operational" : "Degraded") : "…"}
-          sub={ih ? `${ih.mcp_tools_available} MCP tools` : undefined} /></Card>
-        <Card><Stat label="MCP reachable" value={ih ? (ih.mcp_reachable ? "Yes" : "No") : "…"} /></Card>
-        <Card><Stat label="Integrations" value={connHealth.data ? `${integrationsUp}/4` : "…"} /></Card>
-        <Card><Stat label="Investigations" value={recent.data ? String(recent.data.total) : "…"} /></Card>
+        <StatCard label="Engine" value={ih ? (ih.status === "ok" ? "Operational" : "Degraded") : "…"}
+          sub={ih ? `${ih.mcp_tools_available} MCP tools` : undefined}
+          tone={ih?.status === "ok" ? "good" : "warn"} />
+        <StatCard label="MCP reachable" value={ih ? (ih.mcp_reachable ? "Yes" : "No") : "…"}
+          tone={ih?.mcp_reachable ? "good" : "bad"} />
+        <StatCard label="Integrations" value={connHealth.data ? `${integrationsUp}/4` : "…"}
+          tone={integrationsUp === 4 ? "good" : "warn"} />
+        <StatCard label="Investigations" value={recent.data ? String(recent.data.total) : "…"} />
       </div>
 
       {/* charts */}
@@ -107,11 +113,12 @@ export default function OverviewPage() {
                   <div className="h-44">
                     <ResponsiveContainer>
                       <LineChart data={pts} margin={{ left: -18, right: 8, top: 4, bottom: 0 }}>
-                        <CartesianGrid stroke="#1f2937" vertical={false} />
-                        <XAxis dataKey="t" tickFormatter={(t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} stroke="#4b5563" fontSize={11} tickLine={false} />
-                        <YAxis stroke="#4b5563" fontSize={11} tickLine={false} axisLine={false} />
-                        <Tooltip contentStyle={{ background: "#111827", border: "1px solid #1f2937", fontSize: 12 }} labelFormatter={(t) => new Date(Number(t)).toLocaleTimeString()} />
-                        <Line type="monotone" dataKey={c.key} stroke={c.color} dot={false} strokeWidth={1.5} isAnimationActive={false} />
+                        <CartesianGrid stroke={light ? "rgba(100,116,139,0.18)" : "rgba(148,163,184,0.08)"} vertical={false} />
+                        <XAxis dataKey="t" tickFormatter={(t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} stroke={light ? "#94a3b8" : "#475569"} fontSize={11} tickLine={false} axisLine={false} />
+                        <YAxis stroke={light ? "#94a3b8" : "#475569"} fontSize={11} tickLine={false} axisLine={false} width={40} />
+                        <Tooltip contentStyle={{ background: light ? "#ffffff" : "#0d1526", border: `1px solid ${light ? "#e2e8f0" : "rgba(148,163,184,0.15)"}`, borderRadius: 8, fontSize: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.15)" }} labelStyle={{ color: light ? "#64748b" : "#94a3b8" }} itemStyle={{ color: light ? "#0f172a" : "#e2e8f0" }} labelFormatter={(t) => new Date(Number(t)).toLocaleTimeString()} />
+                        <Line type="monotone" dataKey={c.key} stroke={c.color} dot={false} strokeWidth={2} isAnimationActive={false}
+                          fill={c.fill} />
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
@@ -182,12 +189,24 @@ export default function OverviewPage() {
   );
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function StatCard({ label, value, sub, tone = "neutral" }: {
+  label: string; value: string; sub?: string; tone?: "good" | "warn" | "bad" | "neutral";
+}) {
+  const tones = {
+    good: "from-emerald-500/10 to-teal-500/5 border-emerald-500/20",
+    warn: "from-amber-500/10 to-orange-500/5 border-amber-500/20",
+    bad: "from-red-500/10 to-rose-500/5 border-red-500/20",
+    neutral: "from-white/[0.03] to-transparent border-white/[0.06]",
+  };
+  const dot = { good: "bg-emerald-400", warn: "bg-amber-400", bad: "bg-red-400", neutral: "bg-gray-500" }[tone];
   return (
-    <div>
-      <p className="text-xs text-gray-500">{label}</p>
-      <p className="text-lg font-semibold mt-1">{value}</p>
-      {sub && <p className="text-xs text-gray-600">{sub}</p>}
+    <div className={`card-surface bg-gradient-to-br ${tones[tone]} p-5`}>
+      <div className="flex items-center gap-2">
+        <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">{label}</p>
+      </div>
+      <p className="text-2xl font-bold mt-2.5">{value}</p>
+      {sub && <p className="text-xs text-gray-500 mt-1">{sub}</p>}
     </div>
   );
 }

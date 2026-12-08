@@ -37,6 +37,12 @@ class InvestigationRecord(Base):
     llm_provider: Mapped[str | None] = mapped_column(String(50), nullable=True)
     affected_services: Mapped[list] = mapped_column(JSON, default=list)
 
+    # async job-queue fields (claimed by background workers via lease)
+    worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_expires_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    window_minutes: Mapped[float | None] = mapped_column(Float, nullable=True)
+
     started_at: Mapped[float] = mapped_column(Float, default=time.time)
     completed_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)

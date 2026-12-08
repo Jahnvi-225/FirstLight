@@ -37,6 +37,15 @@ class Settings(BaseSettings):
     # Persistence (isolated OpsPilot database - never the ShopPulse DB)
     database_url: str = "postgresql+asyncpg://opspilot:opspilot@localhost:5433/opspilot"
     evidence_payload_max_bytes: int = 51200  # 50KB per evidence item
+    # CORS origins allowed to call this API (local dev frontend)
+    frontend_origins: str = "http://localhost:3002,http://127.0.0.1:3002"
+
+    # Background investigation worker (Postgres-backed queue on investigations table)
+    worker_poll_interval_seconds: float = 1.0
+    worker_concurrency: int = 1
+    worker_lease_seconds: float = 900.0   # must exceed investigation_timeout_seconds
+    worker_max_attempts: int = 2
+    worker_shutdown_grace_seconds: float = 30.0
 
 
 @lru_cache

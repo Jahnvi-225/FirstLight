@@ -73,7 +73,7 @@ async def make_investigation(repo, **kw):
 async def test_create_investigation(repo):
     rec = await make_investigation(repo)
     assert rec.id == "inv_test1"
-    assert rec.status == "investigating"
+    assert rec.status == "queued"  # new default: queued for background worker
     assert rec.incident_type == "api_failure"
 
 
@@ -193,7 +193,7 @@ async def test_rollback_on_error(repo):
     with pytest.raises(Exception):
         await repo.save_completed_investigation("inv_test1", bad)
     data = await repo.get_investigation("inv_test1")
-    # record still 'investigating', no partial report
-    assert data["status"] == "investigating"
+    # record untouched by the failed save, no partial report
+    assert data["status"] == "queued"
     assert data["report"] is None
     assert data["evidence"] == []

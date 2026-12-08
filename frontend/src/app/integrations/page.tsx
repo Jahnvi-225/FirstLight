@@ -35,7 +35,7 @@ export default function IntegrationsPage() {
   return (
     <div className="space-y-5">
       <header>
-        <h1 className="text-xl font-semibold">Integrations</h1>
+        <h1 className="text-2xl font-bold accent-text">Integrations</h1>
         <p className="text-sm text-gray-500">OpsPilot read-only connectors and MCP surface</p>
       </header>
 
