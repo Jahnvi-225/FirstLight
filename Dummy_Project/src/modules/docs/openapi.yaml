@@ -281,6 +281,51 @@ paths:
       responses:
         "200": { description: Cancelled }
         "409": { description: Cannot cancel in current status }
+
+  # --- Demo fault injection (dev only; token = DEMO_ADMIN_TOKEN, default "demo-admin-token") ---
+  /__demo/faults:
+    get:
+      summary: List active faults + available fault scenarios (demo admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Active faults and scenario catalog }
+        "401": { description: Invalid demo admin token }
+        "404": { description: Disabled in production }
+    post:
+      summary: Activate a fault (apiFailure, apiLatency, dbUnavailable, slowQuery, poolSaturation, paymentFailure, deploymentRegression, jobFailure)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                config: { type: object }
+                ttlSeconds: { type: integer, minimum: 1, maximum: 3600 }
+      responses:
+        "201": { description: Fault activated }
+        "400": { description: Unknown fault or invalid ttl }
+        "401": { description: Invalid demo admin token }
+  /__demo/faults/reset:
+    post:
+      summary: Clear all active faults (demo admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: All faults cleared }
+        "401": { description: Invalid demo admin token }
+  /__demo/faults/{name}:
+    delete:
+      summary: Deactivate a single fault (demo admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Fault removed }
+        "400": { description: Unknown fault }
+        "401": { description: Invalid demo admin token }
 components:
   securitySchemes:
     bearerAuth:
