@@ -3,7 +3,7 @@ import "./globals.css";
 import Sidebar from "@/components/Sidebar";
 
 export const metadata: Metadata = {
-  title: "OpsPilot",
+  title: "FirstLight",
   description: "AI-assisted DevOps investigation platform",
 };
 

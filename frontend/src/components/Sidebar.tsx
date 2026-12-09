@@ -26,7 +26,7 @@ export default function Sidebar() {
             <Activity className="w-5 h-5 text-slate-950" strokeWidth={2.5} />
           </div>
           <div>
-            <span className="font-bold tracking-tight text-lg accent-text">OpsPilot</span>
+            <span className="font-bold tracking-tight text-lg accent-text">FirstLight</span>
             <p className="text-[11px] text-gray-500 -mt-0.5">AI investigation console</p>
           </div>
         </div>

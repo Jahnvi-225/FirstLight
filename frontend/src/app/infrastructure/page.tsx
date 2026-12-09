@@ -8,7 +8,7 @@ import { Card, ErrorState, Loading, StatusBadge } from "@/components/ui";
 const TARGETS = [
   { name: "prometheus", label: "Prometheus", desc: "Metrics store & query engine" },
   { name: "loki", label: "Loki", desc: "Log aggregation & search" },
-  { name: "shoppulse", label: "ShopPulse", desc: "Monitored application API" },
+  { name: "shoppulse", label: "Connected App", desc: "Monitored application API" },
   { name: "github", label: "GitHub", desc: "Repository & commit metadata" },
 ] as const;
 
@@ -29,7 +29,7 @@ export default function InfrastructurePage() {
     }));
     setHealth(out);
     setLoading(false);
-    // supplementary ShopPulse data (best-effort)
+    // supplementary Connected App data (best-effort)
     api.shoppulseHealthDetails().then(setDetails).catch(() => setDetails(null));
     api.shoppulseBuild().then(setBuild).catch(() => setBuild(null));
     api.shoppulseFaults().then(setFaults).catch(() => setFaults(null));
@@ -43,7 +43,7 @@ export default function InfrastructurePage() {
     <div className="space-y-5">
       <header>
         <h1 className="text-2xl font-bold accent-text">Infrastructure</h1>
-        <p className="text-sm text-gray-500">Connector health and ShopPulse application state</p>
+        <p className="text-sm text-gray-500">Connector health and Connected App application state</p>
       </header>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -70,7 +70,7 @@ export default function InfrastructurePage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card title="ShopPulse health details" className="lg:col-span-2">
+        <Card title="Connected App health details" className="lg:col-span-2">
           {details ? (
             <pre className="text-[11px] text-gray-400 bg-gray-950 border border-edge rounded p-3 overflow-x-auto max-h-80">
               {JSON.stringify(details, null, 1).slice(0, 6000)}
@@ -106,7 +106,7 @@ export default function InfrastructurePage() {
               </ul>
             ) : <p className="text-xs text-gray-500">No active faults</p>}
             <p className="text-[10px] text-gray-600 mt-3">
-              Fault activation is a ShopPulse demo mechanism — OpsPilot never writes.
+              Fault activation is a Connected App demo mechanism — FirstLight never writes.
             </p>
           </Card>
         </div>

@@ -86,7 +86,7 @@ export default function OverviewPage() {
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-bold accent-text">Overview</h1>
-        <p className="text-sm text-gray-500 mt-1">ShopPulse observability · AI investigation engine</p>
+        <p className="text-sm text-gray-500 mt-1">Connected App observability · AI investigation engine</p>
       </header>
 
       {/* top stat row */}
@@ -156,7 +156,7 @@ export default function OverviewPage() {
 
         {/* right column: app health + deployments */}
         <div className="space-y-4">
-          <Card title="ShopPulse health">
+          <Card title="Connected App health">
             {shoppulse.loading ? <Loading /> : !shoppulse.data ? <p className="text-xs text-gray-500">Unavailable</p> : (
               <dl className="space-y-1.5 text-sm">
                 {Object.entries(shoppulse.data as Record<string, unknown>).slice(0, 8).map(([k, v]) => (

@@ -36,7 +36,7 @@ export default function IntegrationsPage() {
     <div className="space-y-5">
       <header>
         <h1 className="text-2xl font-bold accent-text">Integrations</h1>
-        <p className="text-sm text-gray-500">OpsPilot read-only connectors and MCP surface</p>
+        <p className="text-sm text-gray-500">FirstLight read-only connectors and MCP surface</p>
       </header>
 
       {loading ? <Loading /> : error ? <ErrorState error={error} onRetry={load} /> : (

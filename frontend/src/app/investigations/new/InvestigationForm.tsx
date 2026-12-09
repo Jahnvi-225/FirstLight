@@ -103,7 +103,7 @@ export default function InvestigationForm() {
             <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
             {queuedId
               ? <>Investigation <span className="font-mono text-xs">{queuedId}</span> queued — redirecting to live status…</>
-              : "Submitting investigation to the OpsPilot queue…"}
+              : "Submitting investigation to the FirstLight queue…"}
           </div>
         </Card>
       )}

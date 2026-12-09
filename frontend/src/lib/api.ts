@@ -30,7 +30,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       cache: "no-store",
     });
   } catch {
-    throw new ApiRequestError(0, "BACKEND_UNREACHABLE", "OpsPilot backend is unreachable");
+    throw new ApiRequestError(0, "BACKEND_UNREACHABLE", "FirstLight backend is unreachable");
   }
   if (!resp.ok) {
     let code = `HTTP_${resp.status}`;
