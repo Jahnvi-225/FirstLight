@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     worker_lease_seconds: float = 900.0   # must exceed investigation_timeout_seconds
     worker_max_attempts: int = 2
     worker_shutdown_grace_seconds: float = 30.0
+    # Run the queue worker inside the API process (no separate worker needed).
+    # Set WORKER_EMBEDDED_ENABLED=false to disable (e.g. when running a dedicated worker).
+    embedded_worker_enabled: bool = True
 
 
 @lru_cache

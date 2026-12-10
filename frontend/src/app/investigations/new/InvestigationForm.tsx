@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { api, ApiRequestError } from "@/lib/api";
-import type { IncidentType, Severity } from "@/lib/types";
+import { incidentTypeLabel, type IncidentType, type Severity } from "@/lib/types";
 import { Card } from "@/components/ui";
 
 const TYPES: IncidentType[] = [
@@ -57,7 +57,7 @@ export default function InvestigationForm() {
             <Field label="Incident type">
               <select value={type} onChange={(e) => setType(e.target.value as IncidentType)}
                 className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm">
-                {TYPES.map((t) => <option key={t} value={t}>{t.replace(/_/g, " ")}</option>)}
+                {TYPES.map((t) => <option key={t} value={t}>{incidentTypeLabel(t)}</option>)}
               </select>
             </Field>
             <Field label="Severity">

@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { InvestigationDetail, InvestigationEvidenceItem } from "@/lib/types";
-import { Card, ConfidenceBar, EmptyState, ErrorState, Loading, SeverityBadge, StatusBadge } from "@/components/ui";
+import { incidentTypeLabel, type InvestigationDetail, type InvestigationEvidenceItem } from "@/lib/types";
+import { Card, ConfidenceBar, EmptyState, ErrorState, Loading, SeverityBadge, Skeleton, StatusBadge } from "@/components/ui";
 
 const TERMINAL = new Set(["completed", "failed"]);
 
@@ -46,13 +46,14 @@ export default function InvestigationDetailPage({ params }: { params: Promise<{ 
   if (error) return <ErrorState error={error} onRetry={load} />;
   if (!data) return <EmptyState message="Investigation not found" />;
 
+  const pending = !TERMINAL.has(data.status);
   const report = data.report;
   const evById = new Map(data.evidence.map((e) => [e.id, e]));
 
   return (
     <div className="space-y-5 max-w-5xl">
-      <Link href="/investigations" className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white">
-        <ArrowLeft className="w-3.5 h-3.5" /> Back to investigations
+      <Link href="/incidents" className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white">
+        <ArrowLeft className="w-3.5 h-3.5" /> Back to incidents
       </Link>
 
       {/* header */}
@@ -65,7 +66,7 @@ export default function InvestigationDetailPage({ params }: { params: Promise<{ 
         </div>
         <p className="text-sm text-gray-300">{data.incident_description}</p>
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-gray-500">
-          <span>type: {data.incident_type}</span>
+          <span>type: {incidentTypeLabel(data.incident_type)}</span>
           <span>services: {data.affected_services.join(", ") || "—"}</span>
           <span>started: {new Date(data.started_at * 1000).toLocaleString()}</span>
           <span>duration: {data.duration_seconds?.toFixed(1) ?? "—"}s</span>
@@ -84,8 +85,8 @@ export default function InvestigationDetailPage({ params }: { params: Promise<{ 
             <div>
               <p className="text-gray-200 font-medium">
                 {data.status === "queued"
-                  ? "Queued — waiting for a worker to claim this investigation"
-                  : "Investigating — worker is collecting metrics, logs, health and deployment evidence"}
+                  ? "Queued — investigation engine will start shortly"
+                  : "Investigating — collecting metrics, logs, health and deployment evidence"}
               </p>
               <p className="text-xs text-gray-500 mt-0.5">
                 Status updates automatically · typically 5–15s once started
@@ -95,6 +96,8 @@ export default function InvestigationDetailPage({ params }: { params: Promise<{ 
         </Card>
       )}
 
+      {/* report body — shimmer placeholders while the engine is still working */}
+      {pending ? <ReportSkeleton /> : (<>
       {/* root cause + confidence */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card title="Probable root cause" className="lg:col-span-2">
@@ -184,6 +187,62 @@ export default function InvestigationDetailPage({ params }: { params: Promise<{ 
               onToggle={() => setOpenEvidence(openEvidence === e.id ? null : e.id)} />
           ))}
           {!data.evidence.length && <EmptyState message="No evidence collected" />}
+        </div>
+      </Card>
+      </>)}
+    </div>
+  );
+}
+
+function ReportSkeleton() {
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <Card title="Probable root cause" className="lg:col-span-2">
+          <div className="space-y-2.5">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-11/12" />
+            <Skeleton className="h-4 w-4/5" />
+            <Skeleton className="h-3 w-2/3 mt-4" />
+          </div>
+        </Card>
+        <Card title="Confidence">
+          <Skeleton className="h-2.5 w-full" />
+          <Skeleton className="h-3 w-20 mt-3" />
+        </Card>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {[0, 1, 2].map((i) => (
+          <Card key={i} title={["Observed symptoms", "Missing evidence", "Investigation errors"][i]}>
+            <div className="space-y-2">
+              <Skeleton className="h-3.5 w-full" />
+              <Skeleton className="h-3.5 w-5/6" />
+              <Skeleton className="h-3.5 w-3/4" />
+            </div>
+          </Card>
+        ))}
+      </div>
+      <Card title="Evidence citations">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      </Card>
+      <Card title="Evidence timeline">
+        <div className="space-y-3">
+          {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-8 w-full" />)}
+        </div>
+      </Card>
+      <Card title="Recommendations (advisory — human review required)">
+        <div className="space-y-2.5">
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-4/5" />
+          <Skeleton className="h-4 w-3/5" />
+        </div>
+      </Card>
+      <Card title="Collected evidence">
+        <div className="space-y-2">
+          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
         </div>
       </Card>
     </div>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { incidentTypeLabel } from "@/lib/types";
 import type { InvestigationListItem, InvestigationListResponse } from "@/lib/types";
 import { Card, ConfidenceBar, EmptyState, ErrorState, Loading, SeverityBadge, StatusBadge } from "@/components/ui";
 
@@ -47,11 +48,11 @@ export default function IncidentsPage() {
         <div className="flex flex-wrap gap-3 mb-4">
           <select value={type} onChange={(e) => { setType(e.target.value); setOffset(0); }}
             className="bg-gray-900 border border-edge rounded px-2 py-1.5 text-sm">
-            {TYPES.map((t) => <option key={t} value={t}>{t ? t.replace(/_/g, " ") : "All types"}</option>)}
+            {TYPES.map((t) => <option key={t} value={t}>{t ? incidentTypeLabel(t) : "All types"}</option>)}
           </select>
           <select value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}
             className="bg-gray-900 border border-edge rounded px-2 py-1.5 text-sm">
-            {STATUSES.map((s) => <option key={s} value={s}>{s ? s : "All statuses"}</option>)}
+            {STATUSES.map((s) => <option key={s} value={s}>{s ? s.charAt(0).toUpperCase() + s.slice(1) : "All statuses"}</option>)}
           </select>
         </div>
 
@@ -76,7 +77,7 @@ export default function IncidentsPage() {
                       <td className="py-2.5 pr-3">
                         <Link href={`/investigations/${i.id}`} className="font-mono text-xs text-sky-400 hover:underline">{i.id}</Link>
                       </td>
-                      <td className="py-2.5 pr-3 text-xs">{i.incident_type}</td>
+                      <td className="py-2.5 pr-3 text-xs">{incidentTypeLabel(i.incident_type)}</td>
                       <td className="py-2.5 pr-3"><SeverityBadge severity={i.severity} /></td>
                       <td className="py-2.5 pr-3 text-xs text-gray-400">{i.affected_services.join(", ") || "—"}</td>
                       <td className="py-2.5 pr-3"><StatusBadge status={i.status} /></td>

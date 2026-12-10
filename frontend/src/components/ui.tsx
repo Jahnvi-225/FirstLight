@@ -83,6 +83,10 @@ export function EmptyState({ message }: { message: string }) {
   return <p className="text-sm text-gray-500 py-8 text-center">{message}</p>;
 }
 
+export function Skeleton({ className = "" }: { className?: string }) {
+  return <div className={`animate-pulse rounded bg-gray-800/70 ${className}`} />;
+}
+
 export function Unavailable({ label }: { label: string }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">

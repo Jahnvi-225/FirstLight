@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity, Boxes, GitBranch, LayoutDashboard, Radar, Settings, Siren,
+  Activity, Boxes, GitBranch, LayoutDashboard, Settings, Siren,
 } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 
@@ -11,7 +11,6 @@ const NAV = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/infrastructure", label: "Infrastructure", icon: Boxes },
   { href: "/incidents", label: "Incidents", icon: Siren },
-  { href: "/investigations", label: "Investigations", icon: Radar },
   { href: "/integrations", label: "Integrations", icon: GitBranch },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
@@ -57,7 +56,6 @@ export default function Sidebar() {
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
           </span>
-          <span className="text-xs text-gray-500">local dev · read-only</span>
         </div>
         <ThemeToggle />
       </div>

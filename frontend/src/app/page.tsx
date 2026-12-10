@@ -131,7 +131,7 @@ export default function OverviewPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* recent investigations */}
         <Card title="Recent investigations" className="lg:col-span-2"
-          action={<Link href="/investigations" className="text-xs text-gray-400 hover:text-white">View all</Link>}>
+          action={<Link href="/incidents" className="text-xs text-gray-400 hover:text-white">View all</Link>}>
           {recent.loading ? <Loading /> : recent.error ? <ErrorState error={recent.error} onRetry={recent.reload} />
             : !recent.data?.items.length ? <EmptyState message="No investigations yet" /> : (
               <table className="w-full text-sm">

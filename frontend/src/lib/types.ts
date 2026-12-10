@@ -6,6 +6,22 @@ export type IncidentType =
 
 export type Severity = "low" | "medium" | "high" | "critical";
 
+const INCIDENT_TYPE_LABELS: Record<string, string> = {
+  api_failure: "API Failure",
+  api_5xx: "API 5xx",
+  latency: "Latency",
+  db_issue: "DB Issue",
+  payment_failure: "Payment Failure",
+  deployment_regression: "Deployment Regression",
+  container_failure: "Container Failure",
+  job_failure: "Job Failure",
+  unknown: "Unknown",
+};
+
+export function incidentTypeLabel(t: string): string {
+  return INCIDENT_TYPE_LABELS[t] ?? t.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export interface InvestigationRequest {
   incident_type: IncidentType;
   incident_description: string;
