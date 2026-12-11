@@ -1,6 +1,6 @@
 # OpsPilot Investigation Agent — Architecture (Milestone 4.1)
 
-Design document for the LangGraph-based incident investigation agent. This milestone is **design only** — no agent code is implemented yet. Everything described here builds on the existing, verified connectors and MCP tools; nothing is duplicated.
+Design document for the LangGraph-based incident investigation agent. Everything described here builds on the existing, verified connectors and MCP tools.
 
 ---
 
@@ -8,14 +8,14 @@ Design document for the LangGraph-based incident investigation agent. This miles
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                        OpsPilot Backend                          │
-│                                                                  │
-│  FastAPI REST API ──────────────┐                                │
-│  /health /metrics /logs ...     │                                │
-│                                 │                                │
-│  MCP Server (/mcp/) ────────────┤  Streamable HTTP                │
-│  11 read-only tools             │                                │
-└────────────────────────┬────────┴────────────────────────────────┘
+│                        FirstLight Backend                       │
+│                                                                 │
+│  FastAPI REST API ──────────────┐                               │
+│  /health /metrics /logs ...     │                               │
+│                                 │                               │
+│  MCP Server (/mcp/) ────────────┤  Streamable HTTP              │
+│  11 read-only tools             │                               │
+└────────────────────────┬────────┴───────────────────────────────┘
                          │ MCP client (in-process session)
                          ▼
 ┌─────────────────────────────────────────────────────────────────┐
