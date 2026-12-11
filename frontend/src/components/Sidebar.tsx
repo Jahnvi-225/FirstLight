@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity, Boxes, GitBranch, LayoutDashboard, Settings, Siren,
+  Activity, Boxes, LayoutDashboard, Settings, Siren,
 } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 
@@ -11,7 +11,6 @@ const NAV = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/infrastructure", label: "Infrastructure", icon: Boxes },
   { href: "/incidents", label: "Incidents", icon: Siren },
-  { href: "/integrations", label: "Integrations", icon: GitBranch },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
