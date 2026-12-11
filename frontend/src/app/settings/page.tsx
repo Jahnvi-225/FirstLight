@@ -37,7 +37,6 @@ export default function SettingsPage() {
           <li>All integrations are read-only — no write/remediation tools exist.</li>
           <li>Evidence is treated as untrusted data; LLM cannot invoke tools.</li>
           <li>Deterministic confidence scoring is authoritative.</li>
-          <li>Fault activation/reset lives in Connected App demo API only.</li>
         </ul>
       </Card>
     </div>
