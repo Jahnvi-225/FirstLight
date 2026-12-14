@@ -33,6 +33,15 @@ class EvidenceItem(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
     truncated: bool = False
     error: str | None = None
+    # Standard evidence model (additive - older items default sanely)
+    evidence_type: Literal[
+        "metric", "log", "health", "change", "deployment", "state", "other"
+    ] = "other"
+    capability: str | None = None        # metric capability, e.g. http_request_latency
+    service: str | None = None
+    observation: dict[str, Any] | None = None   # normalized value/unit/status
+    collection_status: Literal["success", "empty", "error"] = "success"
+    project_id: str | None = None
 
 
 class Hypothesis(BaseModel):
@@ -94,6 +103,9 @@ class InvestigationState(TypedDict, total=False):
     project_id: str | None
     project_profile: str  # "generic" | "shoppulse"
     project_integrations: dict[str, bool]  # which sources are configured
+    # Resolved project context (identity, architecture, metric mappings,
+    # log schema, investigation config). None = legacy env target.
+    project_context: dict[str, Any] | None
 
     # planning
     affected_services: list[str]

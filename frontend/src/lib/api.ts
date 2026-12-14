@@ -74,9 +74,9 @@ export const api = {
   getProject: (id: string) => request<Project>(`/api/v1/projects/${id}`),
   getProjectStatus: (id: string) =>
     request<ProjectStatus>(`/api/v1/projects/${id}/status`),
-  createProject: (body: { name: string; environment?: string; description?: string; profile?: string }) =>
+  createProject: (body: { name: string; environment?: string; description?: string; profile?: string; context?: Record<string, unknown> }) =>
     request<Project>("/api/v1/projects", { method: "POST", body: JSON.stringify(body) }),
-  updateProject: (id: string, body: { name?: string; environment?: string; description?: string; profile?: string }) =>
+  updateProject: (id: string, body: { name?: string; environment?: string; description?: string; profile?: string; context?: Record<string, unknown> }) =>
     request<Project>(`/api/v1/projects/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteProject: (id: string) =>
     request<void>(`/api/v1/projects/${id}`, { method: "DELETE" }),

@@ -135,3 +135,78 @@ def test_logql_templates_use_real_labels():
     for name, logql in LOGQL.items():
         assert "container" in logql or "service" in logql
         assert "|" in logql or "|=" in logql or "container=" in logql
+
+
+# ---------------------------------------------------------------------------
+# Metric capability layer (project-agnostic mappings)
+# ---------------------------------------------------------------------------
+from src.agent.tools.queries import (
+    CAPABILITIES, SHOPPULSE_METRIC_MAPPINGS, resolve_capability_queries,
+)
+
+
+def proj_state(profile="generic", mappings=None, integrations=None):
+    s = state("unknown")
+    s["project_id"] = "prj_test"
+    s["project_profile"] = profile
+    s["project_integrations"] = integrations or {
+        "prometheus": True, "loki": True, "app_health": True, "github": True,
+    }
+    s["project_context"] = {
+        "metrics": {"mappings": mappings or {}},
+    }
+    return s
+
+
+def test_shoppulse_profile_has_builtin_capability_mappings():
+    s = proj_state(profile="shoppulse")
+    q = resolve_capability_queries(s, "http_request_latency")
+    names = [x["name"] for x in q]
+    assert "http_latency_p95" in names
+    assert all("shoppulse_http_request_duration_seconds" in x["instant"] for x in q)
+
+
+def test_generic_profile_without_mappings_has_no_capability_queries():
+    s = proj_state(profile="generic")
+    for cap in CAPABILITIES:
+        assert resolve_capability_queries(s, cap) == []
+
+
+def test_project_metric_mappings_resolve_capabilities():
+    mappings = {
+        "http_request_latency": {"queries": [
+            {"name": "api_latency", "instant": 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket[5m])))'},
+        ]},
+    }
+    s = proj_state(profile="generic", mappings=mappings)
+    q = resolve_capability_queries(s, "http_request_latency")
+    assert q[0]["name"] == "api_latency"
+    assert "http_server_request_duration_seconds" in q[0]["instant"]
+    # unmapped capabilities still empty
+    assert resolve_capability_queries(s, "cpu_utilization") == []
+
+
+def test_custom_mapping_overrides_shoppulse_builtin():
+    mappings = {
+        "http_request_rate": {"queries": [
+            {"name": "custom_rate", "instant": "sum(rate(custom_requests_total[5m]))"},
+        ]},
+    }
+    s = proj_state(profile="shoppulse", mappings=mappings)
+    q = resolve_capability_queries(s, "http_request_rate")
+    assert q == [{"name": "custom_rate", "instant": "sum(rate(custom_requests_total[5m]))"}]
+
+
+def test_generic_plan_emits_only_mapped_capabilities():
+    mappings = {
+        "http_error_rate": {"queries": [
+            {"name": "errors", "instant": "sum(rate(api_errors_total[5m]))"},
+        ]},
+    }
+    s = proj_state(profile="generic", mappings=mappings)
+    plan = build_plan(s)
+    metric_summaries = [c["summary"] for c in plan["metrics"]]
+    assert any(s == "http_error_rate:errors" for s in metric_summaries)
+    assert not any(s.startswith("http_request_latency") for s in metric_summaries)
+    # discovery signals still present
+    assert any("generic up" in s for s in metric_summaries)

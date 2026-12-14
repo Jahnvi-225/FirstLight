@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from src.agent.state import (
@@ -15,6 +16,75 @@ from src.agent.state import (
 from src.agent.tools.executor import McpExecutor
 
 MAX_EVIDENCE_ITEMS = 200  # payload-size guard
+
+# ---------------------------------------------------------------------------
+# Standard evidence model normalization (collector boundary)
+# ---------------------------------------------------------------------------
+_EVIDENCE_TYPE_BY_SOURCE = {
+    "prometheus": "metric",
+    "loki": "log",
+    "github": "change",
+    "app": "health",
+    "shoppulse": "state",
+}
+_TOOL_EVIDENCE_TYPES = {
+    "shoppulse_health": "health",
+    "shoppulse_health_details": "health",
+    "shoppulse_build_info": "change",
+    "app_health_check": "health",
+}
+_HEALTH_TOOLS = {"shoppulse_health", "shoppulse_health_details", "app_health_check"}
+
+
+def _evidence_type_for(source: str, tool: str) -> str:
+    return _TOOL_EVIDENCE_TYPES.get(tool) or _EVIDENCE_TYPE_BY_SOURCE.get(source, "other")
+
+
+def _is_empty_result(source: str, payload: dict[str, Any]) -> bool:
+    """Distinguish 'queried successfully, nothing there' from real data.
+    Missing evidence is NEVER converted into a healthy observation."""
+    if source == "prometheus":
+        data = payload.get("data") or {}
+        return "result" in data and not data.get("result")
+    if source == "loki":
+        return not (payload.get("entries") or payload.get("streams"))
+    if source == "github":
+        return not (payload.get("commits") or payload.get("files"))
+    return False
+
+
+def _observation_for(source: str, tool: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+    """Best-effort normalized observation - never invents values."""
+    if source == "prometheus":
+        data = payload.get("data") or {}
+        for series in data.get("result") or []:
+            value = series.get("value")
+            if value is None and series.get("values"):
+                value = series["values"][-1]
+            if value and len(value) >= 2:
+                try:
+                    f = float(value[1])
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(f):
+                    # NaN/Inf (e.g. histogram_quantile on empty buckets) is
+                    # not valid JSON - skip rather than corrupt the row.
+                    continue
+                obs: dict[str, Any] = {"value": f}
+                metric = series.get("metric")
+                if metric:
+                    obs["labels"] = metric
+                return obs
+        return None
+    if tool in _HEALTH_TOOLS:
+        health = payload.get("health") or payload
+        status = health.get("status") or payload.get("status")
+        if status is not None:
+            return {"status": status}
+    if source == "github" and payload.get("sha"):
+        return {"sha": payload.get("sha"),
+                "message": ((payload.get("commit") or {}).get("message") or "")[:200]}
+    return None
 
 
 async def collect_plan(
@@ -75,6 +145,11 @@ async def collect_plan(
                 summary=summary,
                 data=payload,
                 truncated=truncated,
+                evidence_type=_evidence_type_for(source, tool),  # type: ignore[arg-type]
+                capability=call_spec.get("capability"),
+                observation=_observation_for(source, tool, payload),
+                collection_status="empty" if _is_empty_result(source, payload) else "success",
+                project_id=state.get("project_id"),
             )
             new_evidence.append(item)
             bucket_ids.append(item.id)

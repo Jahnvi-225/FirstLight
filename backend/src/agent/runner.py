@@ -42,6 +42,7 @@ async def run_investigation(
     context_token = None
     project_profile = "shoppulse"
     project_integrations: dict[str, bool] = {}
+    project_context: dict[str, Any] | None = None
     if project_id:
         from src.services.project_config import (
             mint_context_token,
@@ -57,6 +58,18 @@ async def run_investigation(
                 "app_health": cfg.has("app_health"),
                 "github": cfg.has("github"),
             }
+            ctx = cfg.context or {}
+            project_context = {
+                "project_id": cfg.project_id,
+                "name": cfg.project_name,
+                "environment": cfg.environment,
+                "description": cfg.description,
+                "profile": cfg.profile,
+                "architecture": ctx.get("architecture") or {},
+                "metrics": ctx.get("metrics") or {},
+                "logs": ctx.get("logs") or {},
+                "investigation": ctx.get("investigation") or {},
+            }
         # cfg None (deleted project): fall through to env defaults rather
         # than fail the investigation - evidence will show the gaps.
 
@@ -71,6 +84,7 @@ async def run_investigation(
         "project_id": project_id,
         "project_profile": project_profile,
         "project_integrations": project_integrations,
+        "project_context": project_context,
     }
 
     llm = llm_override if llm_override is not None else get_llm_provider()

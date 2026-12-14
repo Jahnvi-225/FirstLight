@@ -29,11 +29,20 @@ CONTEXT_TOKEN_TTL_SECONDS = 900  # one investigation window + margin
 
 @dataclass
 class ProjectConnectorConfig:
-    """Resolved, decrypted connector settings for one project."""
+    """Resolved project context: identity, architecture hints, connector
+    settings and investigation config for one project.
+
+    `context` carries the free-form project.context JSON (architecture,
+    metric mappings, log schema, investigation rules). Unknown sections
+    stay empty - callers must treat missing info as unknown, never guess.
+    """
 
     project_id: str
     project_name: str
     profile: str = "generic"  # "generic" | "shoppulse"
+    environment: str = ""
+    description: str = ""
+    context: dict[str, Any] = field(default_factory=dict)
     prometheus_url: str = ""
     prometheus_token: str = ""
     loki_url: str = ""
@@ -108,6 +117,9 @@ async def resolve_project_config(project_id: str) -> ProjectConnectorConfig | No
             project_id=project.id,
             project_name=project.name,
             profile=getattr(project, "profile", None) or "generic",
+            environment=project.environment or "",
+            description=project.description or "",
+            context=getattr(project, "context", None) or {},
         )
 
         prom = by_type.get("prometheus")

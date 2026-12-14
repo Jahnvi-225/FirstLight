@@ -53,6 +53,7 @@ def _project_response(p: Project) -> ProjectResponse:
         environment=p.environment,
         description=p.description,
         profile=getattr(p, "profile", "generic") or "generic",
+        context=getattr(p, "context", None) or {},
         created_at=p.created_at,
         updated_at=p.updated_at,
         integrations=[_integration_response(i) for i in (p.integrations or [])],
@@ -92,6 +93,7 @@ async def create_project(body: ProjectCreate, user: User = Depends(get_current_u
             environment=body.environment,
             description=body.description,
             profile=body.profile,
+            context=body.context,
         )
         session.add(project)
         await session.flush()
@@ -123,6 +125,8 @@ async def update_project(
             project.description = body.description
         if body.profile is not None:
             project.profile = body.profile
+        if body.context is not None:
+            project.context = body.context
         await session.flush()
         result = await session.execute(
             select(Project)

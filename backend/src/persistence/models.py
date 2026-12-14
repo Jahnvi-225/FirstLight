@@ -46,6 +46,9 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     # "generic" = conservative evidence plan; "shoppulse" = demo metric/log templates
     profile: Mapped[str] = mapped_column(String(30), default="generic")
+    # Rich project context: architecture, metric mappings, log schema,
+    # investigation config. Unknown fields stay explicitly unknown.
+    context: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[float] = mapped_column(Float, default=time.time)
     updated_at: Mapped[float] = mapped_column(Float, default=time.time, onupdate=time.time)
 
@@ -161,6 +164,13 @@ class InvestigationEvidence(Base):
     data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     truncated: Mapped[bool] = mapped_column(default=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Standard evidence model fields (nullable for pre-model rows)
+    evidence_type: Mapped[str] = mapped_column(String(20), default="other")
+    capability: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    service: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    observation: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    collection_status: Mapped[str] = mapped_column(String(10), default="success")
+    project_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
     investigation: Mapped[InvestigationRecord] = relationship(back_populates="evidence")
 

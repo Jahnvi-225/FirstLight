@@ -31,7 +31,6 @@ export default function NewProjectPage() {
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [environment, setEnvironment] = useState<Env>("other");
-  const [profile, setProfile] = useState<"generic" | "shoppulse">("generic");
   const [description, setDescription] = useState("");
   const [integrations, setIntegrations] = useState<Record<IntegKey, IntegForm>>({
     prometheus: emptyInteg(), loki: emptyInteg(), app_health: emptyInteg(), github: emptyInteg(),
@@ -52,7 +51,7 @@ export default function NewProjectPage() {
       // Project must exist before integrations can be saved/tested against it.
       let pid = projectId;
       if (!pid) {
-        const p = await api.createProject({ name: name.trim(), environment, description, profile });
+        const p = await api.createProject({ name: name.trim(), environment, description });
         pid = p.id;
         setProjectId(pid);
       }
@@ -74,7 +73,7 @@ export default function NewProjectPage() {
     try {
       let pid = projectId;
       if (!pid) {
-        const p = await api.createProject({ name: name.trim(), environment, description, profile });
+        const p = await api.createProject({ name: name.trim(), environment, description });
         pid = p.id;
       }
       // Persist any integrations that were filled but not yet saved.
@@ -132,13 +131,6 @@ export default function NewProjectPage() {
                 <option value="staging">Staging</option>
                 <option value="development">Development</option>
                 <option value="other">Other</option>
-              </select>
-            </Field>
-            <Field label="Investigation profile">
-              <select value={profile} onChange={(e) => setProfile(e.target.value as "generic" | "shoppulse")}
-                className="w-full bg-gray-900 border border-edge rounded-lg px-3 py-2.5 text-sm">
-                <option value="generic">Generic — standard metrics/logs/health signals</option>
-                <option value="shoppulse">ShopPulse demo — app-specific metric &amp; fault templates</option>
               </select>
             </Field>
             <Field label="Description">

@@ -37,6 +37,7 @@ export interface Project {
   environment: string;
   description: string;
   profile: string;
+  context?: Record<string, unknown>;
   created_at: number;
   updated_at: number;
   integrations: ProjectIntegration[];
@@ -133,6 +134,12 @@ export interface InvestigationEvidenceItem {
   data: Record<string, unknown>;
   truncated: boolean;
   error: string | null;
+  evidence_type?: string;
+  capability?: string | null;
+  service?: string | null;
+  observation?: Record<string, unknown> | null;
+  collection_status?: string;
+  project_id?: string | null;
 }
 
 export interface InvestigationDetail {

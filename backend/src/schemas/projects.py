@@ -17,6 +17,9 @@ class ProjectCreate(BaseModel):
     environment: Environment = "other"
     description: str = Field(default="", max_length=2000)
     profile: Profile = "generic"
+    # Optional rich context: architecture, metrics.mappings, logs,
+    # investigation. Missing sections are treated as unknown.
+    context: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("name")
     @classmethod
@@ -32,6 +35,7 @@ class ProjectUpdate(BaseModel):
     environment: Environment | None = None
     description: str | None = Field(default=None, max_length=2000)
     profile: Profile | None = None
+    context: dict[str, Any] | None = None
 
 
 class IntegrationUpsert(BaseModel):
@@ -79,6 +83,7 @@ class ProjectResponse(BaseModel):
     environment: str
     description: str
     profile: str = "generic"
+    context: dict[str, Any] = Field(default_factory=dict)
     created_at: float
     updated_at: float
     integrations: list[IntegrationResponse] = []

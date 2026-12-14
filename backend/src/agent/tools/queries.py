@@ -150,6 +150,10 @@ def _metric_call(name: str, state: InvestigationState) -> dict[str, Any]:
     start, end = _window(state)
     promql = PROMQL[name]
     # Range query for rates over the incident window; instant for gauges/info.
+    # capability provenance: which standard capability this ShopPulse metric
+    # query answers (resolved at call time; map defined below).
+    capability = _PROMQL_KEY_TO_CAPABILITY.get(name)
+    extra = {"capability": capability} if capability else {}
     if name in {"http_error_rate", "http_request_rate", "http_latency_p95", "http_latency_p99",
                 "db_query_p95", "db_queries_by_result", "job_failures", "jobs_processed",
                 "payment_failures", "payment_requests", "payment_duration_p95",
@@ -158,11 +162,13 @@ def _metric_call(name: str, state: InvestigationState) -> dict[str, Any]:
             "tool": "prometheus_range_query",
             "arguments": {"query": promql, "start": start, "end": end, "step": "60s"},
             "summary": f"range {name}",
+            **extra,
         }
     return {
         "tool": "prometheus_query",
         "arguments": {"query": promql},
         "summary": f"instant {name}",
+        **extra,
     }
 
 
@@ -225,6 +231,95 @@ def _integrations(state: InvestigationState) -> dict[str, bool]:
     return {"prometheus": True, "loki": True, "app_health": True, "github": True}
 
 
+# ---------------------------------------------------------------------------
+# Metric capability layer
+# ---------------------------------------------------------------------------
+# The engine reasons about CAPABILITIES ("http_request_latency"), never raw
+# metric names. Each project maps capabilities to its own PromQL via
+# context.metrics.mappings; built-in profile mappings cover known targets.
+#
+# Mapping shape (project.context.metrics.mappings):
+#   "<capability>": {"queries": [{"name": str, "instant": "<PromQL>",
+#                                 "range": "<PromQL>"?}, ...]}
+# Missing capability = honestly absent - never treated as zero/healthy.
+
+CAPABILITIES = (
+    "http_request_rate",
+    "http_error_rate",
+    "http_request_latency",
+    "database_query_duration",
+    "database_connection_pressure",
+    "cpu_utilization",
+    "memory_utilization",
+    "network_activity",
+    "background_job_failures",
+    "background_job_duration",
+    "payment_request_rate",
+    "payment_failure_rate",
+    "payment_latency",
+)
+
+
+def _capability_queries(*promql_keys: str) -> dict[str, Any]:
+    return {
+        "queries": [
+            {"name": k, "instant": PROMQL[k]}
+            for k in promql_keys
+            if k in PROMQL
+        ]
+    }
+
+
+# Built-in ShopPulse capability -> metric mapping (same queries as today,
+# so the demo profile is behavior-identical).
+SHOPPULSE_METRIC_MAPPINGS: dict[str, dict[str, Any]] = {
+    "http_request_rate": _capability_queries("http_request_rate"),
+    "http_error_rate": _capability_queries("http_error_rate"),
+    "http_request_latency": _capability_queries("http_latency_p95", "http_latency_p99"),
+    "database_query_duration": _capability_queries("db_query_p95"),
+    "database_connection_pressure": _capability_queries(
+        "db_pool_waiting", "db_queries_by_result"),
+    "cpu_utilization": _capability_queries("container_cpu"),
+    "memory_utilization": _capability_queries("container_memory"),
+    "background_job_failures": _capability_queries("job_failures"),
+    "background_job_duration": _capability_queries(
+        "jobs_processed", "job_last_success"),
+    "payment_request_rate": _capability_queries("payment_requests"),
+    "payment_failure_rate": _capability_queries(
+        "payment_failures", "payment_duration_p95"),
+    # network_activity: no ShopPulse metric - intentionally unmapped.
+}
+
+# Reverse lookup: promql template key -> capability (for evidence provenance)
+_PROMQL_KEY_TO_CAPABILITY: dict[str, str] = {
+    q["name"]: cap
+    for cap, mapping in SHOPPULSE_METRIC_MAPPINGS.items()
+    for q in mapping.get("queries", [])
+}
+
+
+def _metric_mappings(state: InvestigationState) -> dict[str, dict[str, Any]]:
+    """Effective capability->query mappings for this investigation.
+
+    Project-supplied mappings (context.metrics.mappings) always win;
+    the shoppulse profile contributes its built-in defaults; generic
+    projects start empty and rely on their own mappings.
+    """
+    ctx = state.get("project_context") or {}
+    custom = ((ctx.get("metrics") or {}).get("mappings") or {})
+    profile = state.get("project_profile") or "shoppulse"
+    base = SHOPPULSE_METRIC_MAPPINGS if profile == "shoppulse" else {}
+    return {**base, **custom}
+
+
+def resolve_capability_queries(
+    state: InvestigationState, capability: str
+) -> list[dict[str, str]]:
+    """PromQL query specs for a capability, or [] when unmapped."""
+    mapping = _metric_mappings(state).get(capability) or {}
+    return list(mapping.get("queries") or [])
+
+
 def _generic_plan(state: InvestigationState) -> dict[str, list[dict[str, Any]]]:
     """Conservative evidence plan for non-ShopPulse projects.
 
@@ -237,12 +332,23 @@ def _generic_plan(state: InvestigationState) -> dict[str, list[dict[str, Any]]]:
 
     metrics = []
     if flags.get("prometheus", True):
+        # Always-on discovery signals (target health + series inventory)
         for name, promql in _GENERIC_PROMQL.items():
             metrics.append({
                 "tool": "prometheus_query",
                 "arguments": {"query": promql},
                 "summary": f"generic {name}",
             })
+        # Capability-driven queries: only capabilities the project actually
+        # mapped produce calls - unmapped ones are skipped, never guessed.
+        for capability in CAPABILITIES:
+            for q in resolve_capability_queries(state, capability):
+                metrics.append({
+                    "tool": "prometheus_query",
+                    "arguments": {"query": q["instant"]},
+                    "summary": f"{capability}:{q['name']}",
+                    "capability": capability,
+                })
 
     logs = []
     if flags.get("loki", True):

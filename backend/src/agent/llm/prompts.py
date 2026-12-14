@@ -81,6 +81,25 @@ def classification_prompt(state: InvestigationState) -> tuple[str, str]:
     return _BASE_SYSTEM, user
 
 
+def hypothesis_prompt(state: InvestigationState) -> tuple[str, str]:
+    ctx = state.get("project_context") or {}
+    arch = (ctx.get("architecture") or {})
+    user = (
+        "Suggest additional incident hypotheses worth investigating for this "
+        "project. Rules: propose ONLY plausible, evidence-testable directions "
+        "relevant to THIS project's architecture and integrations; do not "
+        "duplicate obvious generic causes already covered; each suggestion "
+        "needs a short description and category. You are suggesting "
+        "directions to investigate - NOT conclusions.\n\n"
+        f"Project: {ctx.get('name', 'unknown')} ({ctx.get('profile', 'generic')})\n"
+        f"Architecture: {json.dumps(arch) if arch else 'unknown'}\n"
+        f"Incident type: {state.get('incident_type')}\n"
+        f"Description: {state.get('incident_description', '')}\n\n"
+        "Return JSON: {suggestions: [{description, category, rationale}]}"
+    )
+    return _BASE_SYSTEM, user
+
+
 def evaluation_prompt(state: InvestigationState) -> tuple[str, str]:
     user = (
         "Evaluate each hypothesis against the collected evidence. For each, give "

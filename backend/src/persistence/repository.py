@@ -56,6 +56,12 @@ def evidence_item_to_row(item: Any, investigation_id: str) -> InvestigationEvide
         data=data,
         truncated=bool(d.get("truncated")) or was_truncated,
         error=(d.get("error") or "")[:1000] or None,
+        evidence_type=d.get("evidence_type") or "other",
+        capability=d.get("capability"),
+        service=d.get("service"),
+        observation=d.get("observation"),
+        collection_status=d.get("collection_status") or "success",
+        project_id=d.get("project_id"),
     )
 
 
@@ -426,6 +432,12 @@ class InvestigationRepository:
             "data": e.data,
             "truncated": e.truncated,
             "error": e.error,
+            "evidence_type": e.evidence_type,
+            "capability": e.capability,
+            "service": e.service,
+            "observation": e.observation,
+            "collection_status": e.collection_status,
+            "project_id": e.project_id,
         }
 
 
