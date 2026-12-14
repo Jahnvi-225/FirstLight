@@ -7,7 +7,7 @@ import { incidentTypeLabel } from "@/lib/types";
 import type { InvestigationListItem, InvestigationListResponse } from "@/lib/types";
 import { Card, ConfidenceBar, EmptyState, ErrorState, Loading, SeverityBadge, StatusBadge } from "@/components/ui";
 
-const TYPES = ["", "api_failure", "api_5xx", "latency", "db_issue", "payment_failure",
+const TYPES = ["", "auto", "api_failure", "api_5xx", "latency", "db_issue", "payment_failure",
   "deployment_regression", "container_failure", "job_failure", "unknown"];
 const STATUSES = ["", "queued", "investigating", "completed", "failed"];
 

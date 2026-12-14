@@ -107,6 +107,21 @@ _TYPE_EXTRAS: dict[str, dict[str, list[str]]] = {
         "app": [],
         "deploy": ["github_commits"],
     },
+    # "auto" = detect anything: sweep every metric, log stream, app check
+    # and deploy signal, then let scoring evaluate all hypotheses.
+    "auto": {
+        "metrics": [
+            "http_latency_p95", "http_latency_p99",
+            "db_query_p95", "db_pool_waiting", "db_queries_by_result",
+            "job_failures", "jobs_processed", "job_last_success",
+            "payment_failures", "payment_requests", "payment_duration_p95",
+            "container_cpu", "container_memory",
+            "faults_active", "app_info",
+        ],
+        "logs": ["api_5xx", "fault_events", "payment_logs", "db_logs", "all_shoppulse"],
+        "app": [],
+        "deploy": ["github_commits", "github_commit_details_latest"],
+    },
 }
 
 _LOG_LIMITS = {

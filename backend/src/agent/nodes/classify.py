@@ -34,6 +34,7 @@ _SERVICES_BY_TYPE: dict[str, list[str]] = {
     "deployment_regression": ["api"],
     "container_failure": ["api", "db", "payment"],
     "job_failure": ["api"],
+    "auto": ["api", "db", "payment"],
     "unknown": [],
 }
 
@@ -84,6 +85,17 @@ _HYPOTHESES_BY_TYPE: dict[str, list[str]] = {
         "active fault injection",
     ],
 }
+
+# "auto" seeds the union of every hypothesis - scoring decides which
+# signals actually fired, so nothing is assumed up front.
+_HYPOTHESES_BY_TYPE["auto"] = list(dict.fromkeys(
+    d for hypotheses in _HYPOTHESES_BY_TYPE.values() for d in hypotheses
+    if d not in {
+        "infrastructure degradation",
+        "recent deployment change",
+        "active fault injection",
+    }
+))
 
 
 def _classify_type(state: InvestigationState) -> str:

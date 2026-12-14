@@ -6,17 +6,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-IncidentType = Literal[
-    "api_failure",
-    "api_5xx",
-    "latency",
-    "db_issue",
-    "payment_failure",
-    "deployment_regression",
-    "container_failure",
-    "job_failure",
-    "unknown",
-]
+# Operators submit a description only - the agent determines the incident
+# type from evidence. "auto" is the only operator-facing mode.
+IncidentType = Literal["auto", "unknown"]
 
 Severity = Literal["low", "medium", "high", "critical"]
 
@@ -28,7 +20,7 @@ DEFAULT_WINDOW_MINUTES = 60
 class InvestigationRequest(BaseModel):
     """Incident payload submitted by an operator/client."""
 
-    incident_type: IncidentType = "unknown"
+    incident_type: IncidentType = "auto"
     incident_description: str = Field(min_length=3, max_length=2000)
     severity: Severity | None = None
     affected_services: list[str] = Field(default_factory=list, max_length=10)

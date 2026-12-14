@@ -1,13 +1,11 @@
 // Shared TypeScript types mirroring backend schemas.
 
-export type IncidentType =
-  | "api_failure" | "api_5xx" | "latency" | "db_issue" | "payment_failure"
-  | "deployment_regression" | "container_failure" | "job_failure" | "unknown";
+export type IncidentType = "auto" | "unknown";
 
 export type Severity = "low" | "medium" | "high" | "critical";
 
 const INCIDENT_TYPE_LABELS: Record<string, string> = {
-  api_failure: "API Failure",
+  auto: "Auto-detect",
   api_5xx: "API 5xx",
   latency: "Latency",
   db_issue: "DB Issue",

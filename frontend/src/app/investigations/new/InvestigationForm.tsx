@@ -1,24 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { api, ApiRequestError } from "@/lib/api";
-import { incidentTypeLabel, type IncidentType, type Severity } from "@/lib/types";
+import { type Severity } from "@/lib/types";
 import { Card } from "@/components/ui";
 
-const TYPES: IncidentType[] = [
-  "unknown", "api_failure", "api_5xx", "latency", "db_issue",
-  "payment_failure", "deployment_regression", "container_failure", "job_failure",
-];
 const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
 const WINDOWS = [15, 30, 60, 120, 360, 1440];
 
 export default function InvestigationForm() {
   const router = useRouter();
-  const params = useSearchParams();
-  const [type, setType] = useState<IncidentType>(
-    (params.get("type") as IncidentType) ?? "unknown");
   const [description, setDescription] = useState("");
   const [severity, setSeverity] = useState<Severity>("medium");
   const [services, setServices] = useState("");
@@ -32,7 +25,7 @@ export default function InvestigationForm() {
     setSubmitting(true); setError(null); setQueuedId(null);
     try {
       const res = await api.createInvestigation({
-        incident_type: type,
+        incident_type: "auto",
         incident_description: description,
         severity,
         affected_services: services.split(",").map((s) => s.trim()).filter(Boolean),
@@ -54,12 +47,6 @@ export default function InvestigationForm() {
       <Card title="Incident details">
         <form onSubmit={submit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Incident type">
-              <select value={type} onChange={(e) => setType(e.target.value as IncidentType)}
-                className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm">
-                {TYPES.map((t) => <option key={t} value={t}>{incidentTypeLabel(t)}</option>)}
-              </select>
-            </Field>
             <Field label="Severity">
               <select value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}
                 className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm">
