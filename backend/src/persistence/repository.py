@@ -77,6 +77,7 @@ class InvestigationRepository:
         llm_provider: str | None = None,
         status: str = "queued",
         window_minutes: float | None = None,
+        project_id: str | None = None,
     ) -> InvestigationRecord:
         async with session_scope() as session:
             record = InvestigationRecord(
@@ -89,6 +90,7 @@ class InvestigationRepository:
                 llm_provider=llm_provider,
                 status=status,
                 window_minutes=window_minutes,
+                project_id=project_id,
             )
             session.add(record)
             await session.flush()
@@ -319,6 +321,7 @@ class InvestigationRepository:
                 "severity": record.severity,
                 "status": record.status,
                 "mode": record.mode,
+                "project_id": record.project_id,
                 "llm_provider": record.llm_provider,
                 "affected_services": record.affected_services,
                 "started_at": record.started_at,
@@ -342,6 +345,7 @@ class InvestigationRepository:
         status: str | None = None,
         since: float | None = None,
         until: float | None = None,
+        project_id: str | None = None,
     ) -> dict[str, Any]:
         async with session_scope() as session:
             stmt = select(InvestigationRecord)
@@ -351,6 +355,9 @@ class InvestigationRepository:
                 if val:
                     stmt = stmt.where(getattr(InvestigationRecord, col) == val)
                     count_stmt = count_stmt.where(getattr(InvestigationRecord, col) == val)
+            if project_id is not None:
+                stmt = stmt.where(InvestigationRecord.project_id == project_id)
+                count_stmt = count_stmt.where(InvestigationRecord.project_id == project_id)
             if since is not None:
                 stmt = stmt.where(InvestigationRecord.created_at >= since)
                 count_stmt = count_stmt.where(InvestigationRecord.created_at >= since)
@@ -379,6 +386,7 @@ class InvestigationRepository:
                     "severity": r.severity,
                     "status": r.status,
                     "mode": r.mode,
+                    "project_id": r.project_id,
                     "affected_services": r.affected_services,
                     "created_at": r.created_at,
                     "duration_seconds": r.duration_seconds,

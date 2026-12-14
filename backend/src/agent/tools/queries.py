@@ -199,12 +199,92 @@ def _deploy_call(name: str, state: InvestigationState) -> dict[str, Any]:
     return {"tool": name, "arguments": {}, "summary": f"deploy {name}"}
 
 
+# ---------------------------------------------------------------------------
+# Generic profile (any project with prometheus/loki/app_health/github)
+# ---------------------------------------------------------------------------
+_GENERIC_PROMQL = {
+    "up": 'up{job=~".+"}',
+    "series_count": 'count({__name__=~".+"})',
+}
+
+_GENERIC_LOGQL = {
+    "labels": "__labels__",  # sentinel -> loki_get_labels tool
+    "errors_job": '{job=~".+"} |~ "(?i)(error|exception|fatal|panic|traceback)"',
+    "errors_service": '{service=~".+"} |~ "(?i)(error|exception|fatal|panic|traceback)"',
+    "errors_container": '{container=~".+"} |~ "(?i)(error|exception|fatal|panic|traceback)"',
+}
+
+_GENERIC_LOG_LIMIT = 50
+
+
+def _integrations(state: InvestigationState) -> dict[str, bool]:
+    """Which sources the project configured. Legacy (no project) = all."""
+    flags = state.get("project_integrations")
+    if flags:
+        return flags
+    return {"prometheus": True, "loki": True, "app_health": True, "github": True}
+
+
+def _generic_plan(state: InvestigationState) -> dict[str, list[dict[str, Any]]]:
+    """Conservative evidence plan for non-ShopPulse projects.
+
+    Uses only universally-available signals: scrape-target health, total
+    series count, label discovery, broad error-pattern log scans across
+    common label names, the app health endpoint, and GitHub commits.
+    """
+    start, end = _window(state)
+    flags = _integrations(state)
+
+    metrics = []
+    if flags.get("prometheus", True):
+        for name, promql in _GENERIC_PROMQL.items():
+            metrics.append({
+                "tool": "prometheus_query",
+                "arguments": {"query": promql},
+                "summary": f"generic {name}",
+            })
+
+    logs = []
+    if flags.get("loki", True):
+        logs.append({
+            "tool": "loki_get_labels",
+            "arguments": {},
+            "summary": "loki label discovery",
+        })
+        for name, logql in _GENERIC_LOGQL.items():
+            if name == "labels":
+                continue
+            logs.append({
+                "tool": "loki_query",
+                "arguments": {
+                    "query": logql, "start": start, "end": end,
+                    "limit": _GENERIC_LOG_LIMIT, "direction": "backward",
+                },
+                "summary": f"generic logs {name}",
+            })
+
+    app = []
+    if flags.get("app_health", True):
+        app.append({"tool": "app_health_check", "arguments": {}, "summary": "app health check"})
+
+    deploy = []
+    if flags.get("github", True):
+        deploy.append(_deploy_call("github_commits", state))
+        deploy.append(_deploy_call("github_commit_details_latest", state))
+
+    return {"metrics": metrics, "logs": logs, "app": app, "deploy": deploy}
+
+
 def build_plan(state: InvestigationState) -> dict[str, list[dict[str, Any]]]:
     """Return the evidence plan for this investigation.
 
     Shape: {"metrics": [...], "logs": [...], "app": [...], "deploy": [...]}
     Each item: {"tool", "arguments", "summary"}.
     """
+    profile = state.get("project_profile") or "shoppulse"
+    if profile != "shoppulse":
+        return _generic_plan(state)
+
     incident_type = (state.get("incident_type") or "unknown").lower()
     extras = _TYPE_EXTRAS.get(incident_type, _TYPE_EXTRAS["unknown"])
 

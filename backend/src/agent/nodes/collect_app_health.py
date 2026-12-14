@@ -17,8 +17,9 @@ async def collect_application_health(
     """Collect application health, readiness, build identity and active-fault
     metadata via the shoppulse_* MCP tools. Read-only."""
     ex = executor or current_executor()
+    source = "app" if (state.get("project_profile") or "shoppulse") != "shoppulse" else "shoppulse"
     if ex is not None:
-        return await collect_plan(state, ex, "app", "shoppulse")
+        return await collect_plan(state, ex, "app", source)
 
     async with McpExecutor.from_settings() as ex:
-        return await collect_plan(state, ex, "app", "shoppulse")
+        return await collect_plan(state, ex, "app", source)

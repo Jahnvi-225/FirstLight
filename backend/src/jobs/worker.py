@@ -43,6 +43,7 @@ def _payload_from_record(record) -> dict[str, Any]:
             detected_at - window_minutes * 60,
             detected_at,
         ),
+        "project_id": getattr(record, "project_id", None),
     }
 
 

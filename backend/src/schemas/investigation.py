@@ -29,6 +29,7 @@ class InvestigationRequest(BaseModel):
         ge=MIN_WINDOW_MINUTES,
         le=MAX_WINDOW_MINUTES,
     )
+    project_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("incident_description")
     @classmethod
@@ -112,6 +113,7 @@ class InvestigationListItem(BaseModel):
     severity: str
     status: str
     mode: str
+    project_id: str | None = None
     affected_services: list[str] = Field(default_factory=list)
     created_at: float
     duration_seconds: float | None = None
@@ -135,6 +137,7 @@ class InvestigationDetailResponse(BaseModel):
     severity: str
     status: str
     mode: str
+    project_id: str | None = None
     llm_provider: str | None = None
     affected_services: list[str] = Field(default_factory=list)
     started_at: float

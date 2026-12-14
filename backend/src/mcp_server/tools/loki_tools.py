@@ -18,10 +18,14 @@ _MAX_RANGE_SECONDS = 7 * 24 * 3600
 
 
 def _make_connector() -> LokiConnector:
+    from src.mcp_server.context import current_project
+
+    cfg = current_project()
     settings = get_settings()
     return LokiConnector(
-        base_url=settings.loki_url,
+        base_url=(cfg.loki_url if cfg else "") or settings.loki_url,
         timeout_seconds=settings.http_timeout_seconds,
+        token=(cfg.loki_token if cfg else "") or "",
     )
 
 

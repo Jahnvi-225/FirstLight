@@ -25,6 +25,60 @@ class Base(DeclarativeBase):
     pass
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+
+    projects: Mapped[list["Project"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: f"prj_{uuid.uuid4().hex[:12]}")
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    environment: Mapped[str] = mapped_column(String(50), default="other")
+    description: Mapped[str] = mapped_column(Text, default="")
+    # "generic" = conservative evidence plan; "shoppulse" = demo metric/log templates
+    profile: Mapped[str] = mapped_column(String(30), default="generic")
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+    updated_at: Mapped[float] = mapped_column(Float, default=time.time, onupdate=time.time)
+
+    user: Mapped[User] = relationship(back_populates="projects")
+    integrations: Mapped[list["ProjectIntegration"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+
+
+class ProjectIntegration(Base):
+    __tablename__ = "project_integrations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    integration_type: Mapped[str] = mapped_column(String(50))  # prometheus|loki|app_health|github
+    endpoint_url: Mapped[str] = mapped_column(Text, default="")
+    auth_type: Mapped[str] = mapped_column(String(30), default="none")  # none|bearer|basic|header
+    # Fernet-encrypted JSON blob; NEVER returned by the API.
+    encrypted_credentials: Mapped[str | None] = mapped_column(Text, nullable=True)
+    connection_status: Mapped[str] = mapped_column(String(30), default="not_configured")
+    last_tested_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+    updated_at: Mapped[float] = mapped_column(Float, default=time.time, onupdate=time.time)
+
+    project: Mapped[Project] = relationship(back_populates="integrations")
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "integration_type", name="uq_project_integration_type"),
+    )
+
+
 class InvestigationRecord(Base):
     __tablename__ = "investigations"
 
@@ -42,6 +96,8 @@ class InvestigationRecord(Base):
     lease_expires_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     attempt_count: Mapped[int] = mapped_column(Integer, default=0)
     window_minutes: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    project_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
     started_at: Mapped[float] = mapped_column(Float, default=time.time)
     completed_at: Mapped[float | None] = mapped_column(Float, nullable=True)

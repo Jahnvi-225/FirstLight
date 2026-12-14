@@ -17,13 +17,15 @@ import logging
 import time
 import uuid
 
-from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import text
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select, text
 
 from src.agent.llm.factory import get_llm_provider
 from src.agent.tools.executor import McpExecutor
+from src.api.deps import get_optional_user
 from src.config.settings import get_settings
 from src.persistence.db import session_scope
+from src.persistence.models import Project, User
 from src.persistence.repository import get_repository
 from src.schemas.investigation import (
     InvestigationAcceptedResponse,
@@ -44,12 +46,32 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 
 @router.post("", response_model=InvestigationAcceptedResponse, status_code=202)
-async def create_investigation(request: InvestigationRequest):
+async def create_investigation(
+    request: InvestigationRequest,
+    user: User | None = Depends(get_optional_user),
+):
     """Queue a read-only incident investigation for a background worker.
 
     Persists the request as QUEUED and returns immediately; the worker
     process (src.jobs.worker) claims and executes it asynchronously.
+
+    When `project_id` is supplied the investigation is scoped to that
+    project's integrations; the caller must own the project.
     """
+    project_id = request.project_id
+    if project_id:
+        if user is None:
+            return _error(401, "UNAUTHORIZED",
+                          "project-scoped investigations require authentication")
+        async with session_scope() as session:
+            owned = await session.scalar(
+                select(Project.id).where(
+                    Project.id == project_id, Project.user_id == user.id
+                )
+            )
+        if owned is None:
+            return _error(404, "NOT_FOUND", "project not found")
+
     repo = get_repository()
     incident_id = f"inv_{uuid.uuid4().hex[:12]}"
 
@@ -65,6 +87,7 @@ async def create_investigation(request: InvestigationRequest):
             llm_provider=getattr(llm, "name", None),
             status="queued",
             window_minutes=float(request.investigation_window_minutes),
+            project_id=project_id,
         )
     except Exception as exc:
         logger.error("failed to create investigation record: %s", exc)
@@ -102,12 +125,13 @@ async def list_investigations(
     status: str | None = Query(default=None),
     since: float | None = Query(default=None),
     until: float | None = Query(default=None),
+    project_id: str | None = Query(default=None),
 ):
     """Paginated investigation history, newest first."""
     try:
         data = await get_repository().list_investigations(
             limit=limit, offset=offset, incident_type=incident_type,
-            status=status, since=since, until=until,
+            status=status, since=since, until=until, project_id=project_id,
         )
     except Exception as exc:
         logger.error("failed to list investigations: %s", exc)

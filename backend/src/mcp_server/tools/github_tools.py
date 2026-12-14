@@ -16,7 +16,22 @@ from src.mcp_server.server import mcp
 
 
 def _make_connector() -> GitHubConnector:
+    from src.mcp_server.context import current_project
+
+    cfg = current_project()
     settings = get_settings()
+    if cfg and cfg.github_owner and cfg.github_repo:
+        return GitHubConnector(
+            api_url=cfg.github_api_url or settings.github_api_url,
+            owner=cfg.github_owner,
+            repo=cfg.github_repo,
+            branch=cfg.github_branch or settings.github_branch,
+            token=cfg.github_token,
+            timeout_seconds=settings.http_timeout_seconds,
+        )
+    if cfg is not None:
+        # Project-scoped call but no GitHub integration configured.
+        return GitHubConnector(owner="", repo="")
     return GitHubConnector(
         api_url=settings.github_api_url,
         owner=settings.github_repo_owner,

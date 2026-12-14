@@ -1,3 +1,4 @@
+import { getToken } from "./auth";
 import type {
   ConnectorHealth,
   InvestigationAccepted,
@@ -6,6 +7,8 @@ import type {
   InvestigationListResponse,
   InvestigationRequest,
   InvestigationStatus,
+  Project,
+  ProjectStatus,
   PrometheusMatrix,
 } from "./types";
 
@@ -22,11 +25,16 @@ export class ApiRequestError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getToken();
   let resp: Response;
   try {
     resp = await fetch(`${BASE}${path}`, {
       ...init,
-      headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers ?? {}),
+      },
       cache: "no-store",
     });
   } catch {
@@ -44,16 +52,49 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch { /* non-JSON error body */ }
     throw new ApiRequestError(resp.status, code, message);
   }
-  return resp.json() as Promise<T>;
+  if (resp.status === 204) return undefined as T;
+  const text = await resp.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
 
+  // auth
+  register: (body: { email: string; password: string; confirm_password: string }) =>
+    request<{ access_token: string; token_type: string; user: { id: number; email: string; created_at: number } }>(
+      "/api/v1/auth/register", { method: "POST", body: JSON.stringify(body) }),
+  login: (body: { email: string; password: string }) =>
+    request<{ access_token: string; token_type: string; user: { id: number; email: string; created_at: number } }>(
+      "/api/v1/auth/login", { method: "POST", body: JSON.stringify(body) }),
+  me: () => request<{ id: number; email: string; created_at: number }>("/api/v1/auth/me"),
+
+  // projects
+  listProjects: () => request<Project[]>("/api/v1/projects"),
+  getProject: (id: string) => request<Project>(`/api/v1/projects/${id}`),
+  getProjectStatus: (id: string) =>
+    request<ProjectStatus>(`/api/v1/projects/${id}/status`),
+  createProject: (body: { name: string; environment?: string; description?: string; profile?: string }) =>
+    request<Project>("/api/v1/projects", { method: "POST", body: JSON.stringify(body) }),
+  updateProject: (id: string, body: { name?: string; environment?: string; description?: string; profile?: string }) =>
+    request<Project>(`/api/v1/projects/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteProject: (id: string) =>
+    request<void>(`/api/v1/projects/${id}`, { method: "DELETE" }),
+  upsertIntegration: (projectId: string, type: string, body: {
+    endpoint_url: string; auth_type?: string; credentials?: Record<string, unknown> | null;
+  }) => request<Project["integrations"][number]>(
+    `/api/v1/projects/${projectId}/integrations/${type}`,
+    { method: "PUT", body: JSON.stringify(body) }),
+  testIntegration: (projectId: string, type: string, body?: {
+    endpoint_url?: string; auth_type?: string; credentials?: Record<string, unknown> | null;
+  }) => request<{ status: string; detail?: string }>(
+    `/api/v1/projects/${projectId}/integrations/${type}/test`,
+    { method: "POST", body: JSON.stringify(body ?? {}) }),
+
   // investigations
   listInvestigations: (params: {
     limit?: number; offset?: number; incident_type?: string;
-    status?: string; since?: number; until?: number;
+    status?: string; since?: number; until?: number; project_id?: string | null;
   } = {}) => {
     const q = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {

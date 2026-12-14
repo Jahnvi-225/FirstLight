@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, FolderKanban, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { api, ApiRequestError } from "@/lib/api";
-import { type Severity } from "@/lib/types";
+import { getSelectedProjectId, PROJECT_CHANGE_EVENT } from "@/lib/project";
+import { type Project, type Severity } from "@/lib/types";
 import { Card } from "@/components/ui";
 
 const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
@@ -19,6 +21,26 @@ export default function InvestigationForm() {
   const [submitting, setSubmitting] = useState(false);
   const [queuedId, setQueuedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectId, setProjectId] = useState<string>("");
+
+  // Investigation is locked to the project selected on the Projects page -
+  // no per-form override. Data shown/submitted is that project's only.
+  useEffect(() => {
+    let cancelled = false;
+    const sync = () => {
+      const selected = getSelectedProjectId();
+      setProjectId(selected ?? "");
+      if (selected) {
+        api.listProjects().then((list) => {
+          if (!cancelled) setProjects(list);
+        }).catch(() => {});
+      }
+    };
+    sync();
+    window.addEventListener(PROJECT_CHANGE_EVENT, sync);
+    return () => { cancelled = true; window.removeEventListener(PROJECT_CHANGE_EVENT, sync); };
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -30,6 +52,7 @@ export default function InvestigationForm() {
         severity,
         affected_services: services.split(",").map((s) => s.trim()).filter(Boolean),
         investigation_window_minutes: windowMin,
+        project_id: projectId || null,
       });
       setQueuedId(res.investigation_id);
       router.push(`/investigations/${res.investigation_id}`);
@@ -47,6 +70,19 @@ export default function InvestigationForm() {
       <Card title="Incident details">
         <form onSubmit={submit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Project">
+              {projectId ? (
+                <div className="w-full bg-gray-900 border border-emerald-500/40 rounded px-3 py-2 text-sm text-gray-200 flex items-center justify-between">
+                  <span className="truncate">{projects.find((p) => p.id === projectId)?.name ?? projectId}</span>
+                  <Link href="/projects" className="text-[11px] text-gray-500 hover:text-emerald-300 shrink-0">change on Projects →</Link>
+                </div>
+              ) : (
+                <div className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm text-gray-500">
+                  Default target (ShopPulse demo){" "}
+                  <Link href="/projects" className="text-emerald-400 hover:text-emerald-300">select a project</Link>
+                </div>
+              )}
+            </Field>
             <Field label="Severity">
               <select value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}
                 className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm">
@@ -76,6 +112,21 @@ export default function InvestigationForm() {
               </select>
             </Field>
           </div>
+          {projectId && (
+            <p className="text-xs text-gray-500 flex items-center gap-1.5">
+              <FolderKanban className="w-3.5 h-3.5" />
+              Investigation runs against <span className="text-gray-300">{projects.find((p) => p.id === projectId)?.name ?? "selected project"}</span> only.
+            </p>
+          )}
+          {!projectId && (
+            <p className="text-xs text-gray-500 flex items-center gap-1.5">
+              <FolderKanban className="w-3.5 h-3.5" />
+              {projects.length
+                ? <>No project selected — pick one on the <Link href="/projects" className="text-emerald-400 hover:text-emerald-300">Projects</Link> page to scope this investigation, or it uses the default ShopPulse target.</>
+                : <>No projects yet — investigations use the default ShopPulse target.{" "}
+                    <Link href="/projects/new" className="text-emerald-400 hover:text-emerald-300">Add a project</Link></>}
+            </p>
+          )}
           <button type="submit" disabled={submitting || queuedId !== null || description.trim().length < 3}
             className="inline-flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 disabled:opacity-50 text-white text-sm font-medium rounded-lg px-5 py-2.5 shadow-lg shadow-emerald-500/20 transition-all">
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}

@@ -45,7 +45,7 @@ def test_invalid_incident_type_rejected():
 
 
 def test_missing_description_rejected():
-    resp = client.post("/api/v1/investigations", json={"incident_type": "api_failure"})
+    resp = client.post("/api/v1/investigations", json={"incident_type": "auto"})
     assert resp.status_code == 422
 
 
@@ -63,7 +63,7 @@ def test_invalid_window_rejected():
 # Async submission contract
 # ---------------------------------------------------------------------------
 def test_submission_returns_202_queued():
-    resp = post(incident_type="api_failure", severity="high",
+    resp = post(incident_type="auto", severity="high",
                 investigation_window_minutes=30)
     assert resp.status_code == 202
     body = resp.json()
@@ -73,11 +73,11 @@ def test_submission_returns_202_queued():
 
 
 async def test_queued_record_fields():
-    resp = post(incident_type="db_issue", investigation_window_minutes=45)
+    resp = post(incident_type="auto", investigation_window_minutes=45)
     inv_id = resp.json()["investigation_id"]
     rec = await get_repository().get_investigation(inv_id)
     assert rec["status"] == "queued"
-    assert rec["incident_type"] == "db_issue"
+    assert rec["incident_type"] == "auto"
     assert rec["severity"] == "medium"
 
     # window_minutes is stored for the worker to rebuild the payload
@@ -115,7 +115,7 @@ def test_status_endpoint_unknown_404():
 # History / detail still work for queued records
 # ---------------------------------------------------------------------------
 def test_list_includes_queued():
-    resp = post(incident_type="latency")
+    resp = post(incident_type="auto")
     inv_id = resp.json()["investigation_id"]
     lst = client.get("/api/v1/investigations?status=queued&limit=50")
     assert lst.status_code == 200

@@ -15,7 +15,7 @@ from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field
 
-EvidenceSource = Literal["prometheus", "loki", "shoppulse", "github"]
+EvidenceSource = Literal["prometheus", "loki", "shoppulse", "app", "github"]
 IncidentStatus = Literal["pending", "investigating", "completed", "failed"]
 Severity = Literal["low", "medium", "high", "critical"]
 
@@ -90,6 +90,11 @@ class InvestigationState(TypedDict, total=False):
     detected_at: float
     investigation_window: tuple[float, float]
 
+    # project scoping (None/absent = legacy env-configured ShopPulse target)
+    project_id: str | None
+    project_profile: str  # "generic" | "shoppulse"
+    project_integrations: dict[str, bool]  # which sources are configured
+
     # planning
     affected_services: list[str]
     investigation_hypotheses: list[Hypothesis]
@@ -125,6 +130,7 @@ BUCKET_BY_SOURCE: dict[str, str] = {
     "prometheus": "metric_evidence",
     "loki": "log_evidence",
     "shoppulse": "application_evidence",
+    "app": "application_evidence",
     "github": "deployment_evidence",
 }
 

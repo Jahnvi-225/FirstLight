@@ -50,6 +50,15 @@ class Settings(BaseSettings):
     # Set WORKER_EMBEDDED_ENABLED=false to disable (e.g. when running a dedicated worker).
     embedded_worker_enabled: bool = True
 
+    # Auth (email+password, JWT bearer tokens)
+    jwt_secret: str = "dev-only-change-me"
+    jwt_algorithm: str = "HS256"
+    access_token_ttl_minutes: int = 60 * 24 * 7  # 7 days
+
+    # At-rest encryption for project integration credentials (Fernet).
+    # Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    encryption_key: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

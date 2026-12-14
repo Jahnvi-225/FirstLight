@@ -20,12 +20,40 @@ export function incidentTypeLabel(t: string): string {
   return INCIDENT_TYPE_LABELS[t] ?? t.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+export interface ProjectIntegration {
+  id: number;
+  integration_type: string;
+  endpoint_url: string;
+  auth_type: string;
+  connection_status: string;
+  last_tested_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  environment: string;
+  description: string;
+  profile: string;
+  created_at: number;
+  updated_at: number;
+  integrations: ProjectIntegration[];
+}
+
+export interface ProjectStatus {
+  project: { id: string; name: string; environment: string; profile: string };
+  integrations: { type: string; status: string; detail?: string; latency_ms?: number }[];
+}
+
 export interface InvestigationRequest {
   incident_type: IncidentType;
   incident_description: string;
   severity?: Severity;
   affected_services?: string[];
   investigation_window_minutes?: number;
+  project_id?: string | null;
 }
 
 export interface InvestigationAccepted {
@@ -79,6 +107,7 @@ export interface InvestigationListItem {
   severity: string;
   status: string;
   mode: string;
+  project_id: string | null;
   affected_services: string[];
   created_at: number;
   duration_seconds: number | null;
@@ -113,6 +142,7 @@ export interface InvestigationDetail {
   severity: string;
   status: string;
   mode: string;
+  project_id: string | null;
   llm_provider: string | null;
   affected_services: string[];
   started_at: number;

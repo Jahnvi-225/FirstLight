@@ -6,9 +6,10 @@ import {
   CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { api } from "@/lib/api";
+import { getSelectedProjectId, PROJECT_CHANGE_EVENT } from "@/lib/project";
 import type {
   ConnectorHealth, InvestigationHealth, InvestigationListItem,
-  PrometheusMatrix,
+  ProjectStatus, PrometheusMatrix,
 } from "@/lib/types";
 import { Card, ConfidenceBar, EmptyState, ErrorState, Loading, SeverityBadge, StatusBadge } from "@/components/ui";
 import { useTheme } from "@/lib/theme";
@@ -60,6 +61,15 @@ const CHARTS = [
 export default function OverviewPage() {
   const [theme] = useTheme();
   const light = theme === "light";
+  const [projectId, setProjectId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => setProjectId(getSelectedProjectId());
+    sync();
+    window.addEventListener(PROJECT_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(PROJECT_CHANGE_EVENT, sync);
+  }, []);
+
   const invHealth = useAsync(() => api.investigationHealth());
   const connHealth = useAsync(async () => {
     const names = ["prometheus", "loki", "shoppulse", "github"] as const;
@@ -69,7 +79,10 @@ export default function OverviewPage() {
     }));
     return out;
   });
-  const recent = useAsync(() => api.listInvestigations({ limit: 5 }));
+  const recent = useAsync(() => api.listInvestigations({ limit: 5, project_id: projectId ?? undefined }), [projectId]);
+  const projectStatus = useAsync(
+    () => (projectId ? api.getProjectStatus(projectId).catch(() => null) : Promise.resolve(null)),
+    [projectId]);
   const shoppulse = useAsync(() => api.shoppulseHealthDetails().catch(() => null));
   const commits = useAsync(() => api.githubCommits(3).catch(() => null));
   const charts = useAsync(async () => {
@@ -86,8 +99,42 @@ export default function OverviewPage() {
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-bold accent-text">Overview</h1>
-        <p className="text-sm text-gray-500 mt-1">Connected App observability · AI investigation engine</p>
+        <p className="text-sm text-gray-500 mt-1">
+          {projectStatus.data
+            ? <>Project: <span className="text-gray-300 font-medium">{projectStatus.data.project.name}</span>
+                <span className="text-gray-600"> · {projectStatus.data.project.environment} · {projectStatus.data.project.profile}</span></>
+            : "Connected App observability · AI investigation engine"}
+        </p>
       </header>
+
+      {/* selected project integration status */}
+      {projectId && (
+        <Card title="Project integrations">
+          {projectStatus.loading ? <Loading /> : !projectStatus.data ? (
+            <p className="text-xs text-gray-500">Status unavailable</p>
+          ) : projectStatus.data.integrations.length === 0 ? (
+            <p className="text-xs text-gray-500">No integrations configured —{" "}
+              <Link href="/projects" className="text-emerald-400 hover:text-emerald-300">configure in Projects</Link>
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {projectStatus.data.integrations.map((i) => (
+                <div key={i.type} className="rounded-lg border border-edge bg-gray-950/50 p-3">
+                  <p className="text-[11px] text-gray-500 capitalize">{i.type.replace("_", " ")}</p>
+                  <p className={`text-sm font-semibold mt-1 ${
+                    i.status === "connected" ? "text-emerald-400"
+                    : i.status === "auth_failed" ? "text-amber-400"
+                    : i.status === "invalid_url" ? "text-amber-400"
+                    : "text-red-400"}`}>
+                    {i.status.replace(/_/g, " ")}
+                  </p>
+                  {i.detail && <p className="text-[10px] text-gray-600 mt-0.5 truncate">{i.detail}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* top stat row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

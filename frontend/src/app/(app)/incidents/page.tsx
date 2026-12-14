@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { getSelectedProjectId, PROJECT_CHANGE_EVENT } from "@/lib/project";
 import { incidentTypeLabel } from "@/lib/types";
 import type { InvestigationListItem, InvestigationListResponse } from "@/lib/types";
 import { Card, ConfidenceBar, EmptyState, ErrorState, Loading, SeverityBadge, StatusBadge } from "@/components/ui";
@@ -20,14 +21,24 @@ export default function IncidentsPage() {
   const [offset, setOffset] = useState(0);
   const limit = 15;
 
+  const [projectId, setProjectId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => setProjectId(getSelectedProjectId());
+    sync();
+    window.addEventListener(PROJECT_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(PROJECT_CHANGE_EVENT, sync);
+  }, []);
+
   const load = useCallback(() => {
     setLoading(true); setError(null);
     api.listInvestigations({
       limit, offset,
       incident_type: type || undefined,
       status: status || undefined,
+      project_id: projectId ?? undefined,
     }).then(setData).catch(setError).finally(() => setLoading(false));
-  }, [type, status, offset]);
+  }, [type, status, offset, projectId]);
 
   useEffect(() => { load(); }, [load]);
 

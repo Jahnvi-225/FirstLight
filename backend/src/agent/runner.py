@@ -31,8 +31,35 @@ async def run_investigation(
 
     `llm_override`: pass a provider (or DisabledProvider) to force a mode;
     None -> configured provider from settings/env.
+
+    `payload["project_id"]`: when set, resolves the project's integrations
+    and scopes every MCP tool call to that project via a signed context
+    token. Absent -> legacy env-configured (ShopPulse demo) target.
     """
     graph = build_investigation_graph()
+
+    project_id = payload.get("project_id")
+    context_token = None
+    project_profile = "shoppulse"
+    project_integrations: dict[str, bool] = {}
+    if project_id:
+        from src.services.project_config import (
+            mint_context_token,
+            resolve_project_config,
+        )
+        cfg = await resolve_project_config(project_id)
+        if cfg is not None:
+            context_token = mint_context_token(cfg)
+            project_profile = cfg.profile or "generic"
+            project_integrations = {
+                "prometheus": cfg.has("prometheus"),
+                "loki": cfg.has("loki"),
+                "app_health": cfg.has("app_health"),
+                "github": cfg.has("github"),
+            }
+        # cfg None (deleted project): fall through to env defaults rather
+        # than fail the investigation - evidence will show the gaps.
+
     state: InvestigationState = {
         "incident_id": payload.get("incident_id"),
         "incident_type": payload.get("incident_type", "unknown"),
@@ -41,10 +68,13 @@ async def run_investigation(
         "detected_at": payload.get("detected_at"),
         "investigation_window": payload.get("investigation_window"),
         "affected_services": payload.get("affected_services") or [],
+        "project_id": project_id,
+        "project_profile": project_profile,
+        "project_integrations": project_integrations,
     }
 
     llm = llm_override if llm_override is not None else get_llm_provider()
-    async with McpExecutor.from_settings() as executor:
+    async with McpExecutor.from_settings(context_token=context_token) as executor:
         async with use_executor(executor), use_llm(llm):
             result = await graph.ainvoke(state)
 
