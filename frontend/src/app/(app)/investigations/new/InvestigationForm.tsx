@@ -69,20 +69,18 @@ export default function InvestigationForm() {
     <div className="space-y-5">
       <Card title="Incident details">
         <form onSubmit={submit} className="space-y-4">
+          <div className="flex items-center gap-2 text-xs text-gray-500 -mt-1">
+            <FolderKanban className="w-3.5 h-3.5" />
+            <span>
+              Project:{" "}
+              <span className="text-gray-300 font-medium">
+                {projectId
+                  ? projects.find((p) => p.id === projectId)?.name ?? "Selected project"
+                  : "Default target (ShopPulse demo)"}
+              </span>
+            </span>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Project">
-              {projectId ? (
-                <div className="w-full bg-gray-900 border border-emerald-500/40 rounded px-3 py-2 text-sm text-gray-200 flex items-center justify-between">
-                  <span className="truncate">{projects.find((p) => p.id === projectId)?.name ?? projectId}</span>
-                  <Link href="/projects" className="text-[11px] text-gray-500 hover:text-emerald-300 shrink-0">change on Projects →</Link>
-                </div>
-              ) : (
-                <div className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm text-gray-500">
-                  Default target (ShopPulse demo){" "}
-                  <Link href="/projects" className="text-emerald-400 hover:text-emerald-300">select a project</Link>
-                </div>
-              )}
-            </Field>
             <Field label="Severity">
               <select value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}
                 className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm">
@@ -112,19 +110,17 @@ export default function InvestigationForm() {
               </select>
             </Field>
           </div>
-          {projectId && (
-            <p className="text-xs text-gray-500 flex items-center gap-1.5">
-              <FolderKanban className="w-3.5 h-3.5" />
-              Investigation runs against <span className="text-gray-300">{projects.find((p) => p.id === projectId)?.name ?? "selected project"}</span> only.
+          {!projectId && projects.length > 0 && (
+            <p className="text-xs text-gray-500">
+              No project selected — this uses the default ShopPulse target.{" "}
+              <Link href="/projects" className="text-emerald-400 hover:text-emerald-300">Pick a project</Link>{" "}
+              on the Projects page to scope it.
             </p>
           )}
-          {!projectId && (
-            <p className="text-xs text-gray-500 flex items-center gap-1.5">
-              <FolderKanban className="w-3.5 h-3.5" />
-              {projects.length
-                ? <>No project selected — pick one on the <Link href="/projects" className="text-emerald-400 hover:text-emerald-300">Projects</Link> page to scope this investigation, or it uses the default ShopPulse target.</>
-                : <>No projects yet — investigations use the default ShopPulse target.{" "}
-                    <Link href="/projects/new" className="text-emerald-400 hover:text-emerald-300">Add a project</Link></>}
+          {!projectId && !projects.length && (
+            <p className="text-xs text-gray-500">
+              No projects yet — investigations use the default ShopPulse target.{" "}
+              <Link href="/projects/new" className="text-emerald-400 hover:text-emerald-300">Add a project</Link>
             </p>
           )}
           <button type="submit" disabled={submitting || queuedId !== null || description.trim().length < 3}

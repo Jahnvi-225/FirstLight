@@ -107,35 +107,6 @@ export default function OverviewPage() {
         </p>
       </header>
 
-      {/* selected project integration status */}
-      {projectId && (
-        <Card title="Project integrations">
-          {projectStatus.loading ? <Loading /> : !projectStatus.data ? (
-            <p className="text-xs text-gray-500">Status unavailable</p>
-          ) : projectStatus.data.integrations.length === 0 ? (
-            <p className="text-xs text-gray-500">No integrations configured —{" "}
-              <Link href="/projects" className="text-emerald-400 hover:text-emerald-300">configure in Projects</Link>
-            </p>
-          ) : (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {projectStatus.data.integrations.map((i) => (
-                <div key={i.type} className="rounded-lg border border-edge bg-gray-950/50 p-3">
-                  <p className="text-[11px] text-gray-500 capitalize">{i.type.replace("_", " ")}</p>
-                  <p className={`text-sm font-semibold mt-1 ${
-                    i.status === "connected" ? "text-emerald-400"
-                    : i.status === "auth_failed" ? "text-amber-400"
-                    : i.status === "invalid_url" ? "text-amber-400"
-                    : "text-red-400"}`}>
-                    {i.status.replace(/_/g, " ")}
-                  </p>
-                  {i.detail && <p className="text-[10px] text-gray-600 mt-0.5 truncate">{i.detail}</p>}
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-      )}
-
       {/* top stat row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <StatCard label="Engine" value={ih ? (ih.status === "ok" ? "Operational" : "Degraded") : "…"}

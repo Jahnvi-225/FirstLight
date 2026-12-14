@@ -182,9 +182,40 @@ async def upsert_integration(
         integration.auth_type = body.auth_type
         if encrypted is not None:
             integration.encrypted_credentials = encrypted
-        integration.connection_status = "not_tested"
         await session.flush()
-        return _integration_response(integration)
+
+    # Probe the saved config immediately - connection_status always reflects
+    # a real check, never just "a URL was saved". If credentials weren't
+    # re-submitted, reuse the stored (encrypted) ones for the probe.
+    probe_creds = body.credentials
+    if probe_creds is None:
+        async with session_scope() as session:
+            await _get_owned_project(session, project_id, user)
+            result = await session.execute(
+                select(ProjectIntegration).where(
+                    ProjectIntegration.project_id == project_id,
+                    ProjectIntegration.integration_type == integration_type,
+                )
+            )
+            saved_row = result.scalar_one_or_none()
+            if saved_row is not None and saved_row.encrypted_credentials:
+                try:
+                    probe_creds = crypto.decrypt_json(saved_row.encrypted_credentials)
+                except Exception:
+                    probe_creds = None
+    outcome = await _probe_saved(integration_type, body.endpoint_url, body.auth_type, probe_creds)
+    async with session_scope() as session:
+        await _get_owned_project(session, project_id, user)
+        result = await session.execute(
+            select(ProjectIntegration).where(
+                ProjectIntegration.project_id == project_id,
+                ProjectIntegration.integration_type == integration_type,
+            )
+        )
+        saved = result.scalar_one()
+        saved.connection_status = outcome["status"]
+        saved.last_tested_at = time.time()
+        return _integration_response(saved)
 
 
 def _auth_headers(auth_type: str, credentials: dict[str, Any] | None) -> dict[str, str]:
@@ -232,6 +263,31 @@ def _health_path(integration_type: str) -> str:
     }[integration_type]
 
 
+async def _probe_saved(
+    integration_type: str, endpoint_url: str, auth_type: str,
+    credentials: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Probe a saved integration config. app_health may be an API base URL,
+    so common health paths are tried before declaring failure."""
+    base = endpoint_url.rstrip("/")
+    candidates = [base + _health_path(integration_type)]
+    if integration_type == "app_health":
+        candidates = [
+            base,
+            f"{base}/health",
+            f"{base}/health/live",
+            f"{base}/health/ready",
+            f"{base}/api/health",
+        ]
+    headers = _auth_headers(auth_type, credentials)
+    outcome = {"status": "connection_failed", "detail": "no candidate responded"}
+    for url in candidates:
+        outcome = await _probe(url, headers)
+        if outcome["status"] in ("connected", "auth_failed"):
+            break
+    return outcome
+
+
 @router.post("/{project_id}/integrations/{integration_type}/test")
 async def test_integration(
     project_id: str,
@@ -272,9 +328,7 @@ async def test_integration(
     if not endpoint_url:
         return {"status": "not_configured", "detail": "endpoint_url is empty"}
 
-    url = endpoint_url.rstrip("/") + _health_path(integration_type)
-    headers = _auth_headers(auth_type, credentials)
-    outcome = await _probe(url, headers)
+    outcome = await _probe_saved(integration_type, endpoint_url, auth_type, credentials)
 
     # persist the result on the saved row (if one exists)
     async with session_scope() as session:
