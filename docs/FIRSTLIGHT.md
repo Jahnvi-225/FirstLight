@@ -1,4 +1,4 @@
-# FirstLight (OpsPilot)
+# FirstLight
 
 **FirstLight** is a multi-user, project-scoped DevOps observability and incident-investigation platform. It investigates applications — starting with the **ShopPulse** demo e-commerce stack in `Dummy_Project/` — through read-only integrations with Prometheus, Loki, application health endpoints, and GitHub. It never writes to, restarts, or modifies any observed system.
 
