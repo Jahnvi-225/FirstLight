@@ -5,6 +5,7 @@ export interface SessionUser {
   id: number;
   email: string;
   created_at: number;
+  is_admin?: boolean;
 }
 
 export function getToken(): string | null {

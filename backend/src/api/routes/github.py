@@ -23,8 +23,9 @@ from src.schemas.github import (
     GitHubRepositoryResponse,
 )
 from src.schemas.monitoring import ConnectorHealthResponse
+from src.api.deps import require_admin
 
-router = APIRouter(prefix="/api/v1", tags=["github"])
+router = APIRouter(prefix="/api/v1", tags=["github"], dependencies=[Depends(require_admin)])
 
 
 def get_github_connector(settings: Settings = Depends(get_settings)) -> GitHubConnector:

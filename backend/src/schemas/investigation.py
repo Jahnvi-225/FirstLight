@@ -6,9 +6,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-# Operators submit a description only - the agent determines the incident
-# type from evidence. "auto" is the only operator-facing mode.
-IncidentType = Literal["auto", "unknown"]
+# "auto" lets the agent classify from evidence; the other values are
+# operator hints that bias hypothesis selection (still evidence-verified).
+IncidentType = Literal[
+    "auto", "api_failure", "api_5xx", "latency", "db_issue",
+    "payment_failure", "deployment_regression", "container_failure",
+    "job_failure", "unknown",
+]
 
 Severity = Literal["low", "medium", "high", "critical"]
 
@@ -81,6 +85,7 @@ class InvestigationStatusResponse(BaseModel):
 
     investigation_id: str
     status: str
+    project_id: str | None = None
     created_at: float | None = None
     started_at: float | None = None
     completed_at: float | None = None

@@ -44,6 +44,7 @@ class UserResponse(BaseModel):
     id: int
     email: str
     created_at: float
+    is_admin: bool = False
 
 
 class TokenResponse(BaseModel):

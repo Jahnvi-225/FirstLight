@@ -21,8 +21,9 @@ from src.schemas.shoppulse import (
     ApplicationReadinessResponse,
     FaultCatalogResponse,
 )
+from src.api.deps import require_admin
 
-router = APIRouter(prefix="/api/v1", tags=["shoppulse"])
+router = APIRouter(prefix="/api/v1", tags=["shoppulse"], dependencies=[Depends(require_admin)])
 
 
 def get_shoppulse_connector(settings: Settings = Depends(get_settings)) -> ShopPulseConnector:

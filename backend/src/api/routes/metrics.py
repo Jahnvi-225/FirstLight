@@ -19,8 +19,9 @@ from src.schemas.monitoring import (
     PrometheusRangeQueryRequest,
     PrometheusRangeQueryResponse,
 )
+from src.api.deps import require_admin
 
-router = APIRouter(prefix="/api/v1", tags=["monitoring"])
+router = APIRouter(prefix="/api/v1", tags=["monitoring"], dependencies=[Depends(require_admin)])
 
 
 def get_connector(settings: Settings = Depends(get_settings)) -> PrometheusConnector:

@@ -1,9 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { api } from "@/lib/api";
-import type { ConnectorHealth } from "@/lib/types";
-import { Card, ErrorState, Loading, StatusBadge } from "@/components/ui";
+import { getUser } from "@/lib/auth";
+import { getSelectedProjectId, PROJECT_CHANGE_EVENT } from "@/lib/project";
+import type { ConnectorHealth, ProjectStatus } from "@/lib/types";
+import { Card, EmptyState, ErrorState, Loading, StatusBadge } from "@/components/ui";
+
+const INTEGRATION_LABELS: Record<string, string> = {
+  prometheus: "Prometheus",
+  loki: "Loki",
+  app_health: "App Health",
+  github: "GitHub",
+};
 
 const TARGETS = [
   { name: "prometheus", label: "Prometheus", desc: "Metrics store & query engine" },
@@ -13,6 +23,23 @@ const TARGETS = [
 ] as const;
 
 export default function InfrastructurePage() {
+  // Legacy env-global connector view is the admin ShopPulse demo target.
+  const isAdmin = Boolean(getUser()?.is_admin);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectStatus, setProjectStatus] = useState<ProjectStatus | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      const pid = getSelectedProjectId();
+      setProjectId(pid);
+      setProjectStatus(null);
+      if (pid) api.getProjectStatus(pid).then(setProjectStatus).catch(() => {});
+    };
+    sync();
+    window.addEventListener(PROJECT_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(PROJECT_CHANGE_EVENT, sync);
+  }, []);
+
   const [health, setHealth] = useState<Record<string, ConnectorHealth | null> | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -23,6 +50,7 @@ export default function InfrastructurePage() {
   const [commits, setCommits] = useState<{ commits?: { sha?: string; commit?: { message?: string }; author?: { login?: string }; commit_date?: string }[] } | null>(null);
 
   const load = useCallback(async () => {
+    if (!isAdmin) { setLoading(false); return; }
     setLoading(true); setError(null);
     const out: Record<string, ConnectorHealth | null> = {};
     await Promise.all(TARGETS.map(async (t) => {
@@ -37,9 +65,46 @@ export default function InfrastructurePage() {
     api.investigationHealth().then(setInvHealth).catch(() => setInvHealth(null));
     api.githubCommits(5).then(setCommits).catch(() => setCommits(null));
     api.githubRepository().then(setRepo).catch(() => setRepo(null));
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
 
   useEffect(() => { load(); }, [load]);
+
+  if (!isAdmin) {
+    return (
+      <div className="space-y-5">
+        <header>
+          <h1 className="text-2xl font-bold accent-text">Infrastructure</h1>
+          <p className="text-sm text-gray-500">Integration status for the selected project</p>
+        </header>
+        {!projectId ? (
+          <Card>
+            <EmptyState message="No project selected — pick a project on the Projects page to see its infrastructure" />
+            <p className="text-center -mt-6 pb-4">
+              <Link href="/projects" className="text-xs text-emerald-400 hover:text-emerald-300">Go to Projects →</Link>
+            </p>
+          </Card>
+        ) : !projectStatus ? <Loading /> : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {projectStatus.integrations.map((i) => (
+              <Card key={i.type} title={INTEGRATION_LABELS[i.type] ?? i.type.replace(/_/g, " ")}>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <StatusBadge status={i.status === "connected" ? "ok" : i.status === "auth_failed" ? "degraded" : "unreachable"} />
+                  </div>
+                  <p className="text-xs text-gray-500 capitalize">{i.status.replace(/_/g, " ")}</p>
+                  {i.detail && <p className="text-xs text-gray-600">{i.detail}</p>}
+                </div>
+              </Card>
+            ))}
+            {!projectStatus.integrations.length && (
+              <Card><EmptyState message="No integrations configured for this project" /></Card>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

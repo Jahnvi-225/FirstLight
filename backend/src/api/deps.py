@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from src.config.settings import get_settings
 from src.persistence.db import session_scope
 from src.persistence.models import User
 from src.services import auth as auth_service
@@ -53,3 +54,20 @@ async def get_optional_user(
         return None
     async with session_scope() as session:
         return await auth_service.get_user_by_id(session, user_id)
+
+
+def is_admin_user(user: User) -> bool:
+    """Admin = may use the legacy env-global ShopPulse target."""
+    emails = {
+        e.strip().lower()
+        for e in get_settings().admin_emails.split(",")
+        if e.strip()
+    }
+    return (user.email or "").lower() in emails
+
+
+async def require_admin(user: User = Depends(get_current_user)) -> User:
+    """Dependency: authenticated admin only (403 otherwise)."""
+    if not is_admin_user(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "admin access required")
+    return user

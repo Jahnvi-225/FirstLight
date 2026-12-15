@@ -62,16 +62,19 @@ export const api = {
 
   // auth
   register: (body: { email: string; password: string; confirm_password: string }) =>
-    request<{ access_token: string; token_type: string; user: { id: number; email: string; created_at: number } }>(
+    request<{ access_token: string; token_type: string; user: { id: number; email: string; created_at: number; is_admin?: boolean } }>(
       "/api/v1/auth/register", { method: "POST", body: JSON.stringify(body) }),
   login: (body: { email: string; password: string }) =>
-    request<{ access_token: string; token_type: string; user: { id: number; email: string; created_at: number } }>(
+    request<{ access_token: string; token_type: string; user: { id: number; email: string; created_at: number; is_admin?: boolean } }>(
       "/api/v1/auth/login", { method: "POST", body: JSON.stringify(body) }),
   me: () => request<{ id: number; email: string; created_at: number }>("/api/v1/auth/me"),
 
   // projects
   listProjects: () => request<Project[]>("/api/v1/projects"),
   getProject: (id: string) => request<Project>(`/api/v1/projects/${id}`),
+  projectMetricsQueryRange: (projectId: string, query: string, start: number, end: number, step = "60s") =>
+    request<import("./types").PrometheusMatrix>(
+      `/api/v1/projects/${projectId}/metrics/query-range?${new URLSearchParams({ query, start: String(start), end: String(end), step })}`),
   getProjectStatus: (id: string) =>
     request<ProjectStatus>(`/api/v1/projects/${id}/status`),
   createProject: (body: { name: string; environment?: string; description?: string; profile?: string; context?: Record<string, unknown> }) =>
@@ -90,6 +93,11 @@ export const api = {
   }) => request<{ status: string; detail?: string }>(
     `/api/v1/projects/${projectId}/integrations/${type}/test`,
     { method: "POST", body: JSON.stringify(body ?? {}) }),
+  detectMetrics: (projectId: string) => request<{
+    detected: string[]; metric_count: number;
+    mappings: Record<string, { queries: { name: string; instant: string }[] }>;
+    merged: number;
+  }>(`/api/v1/projects/${projectId}/detect-metrics`, { method: "POST" }),
 
   // investigations
   listInvestigations: (params: {

@@ -1,4 +1,4 @@
-# Investigation Evaluation Framework (Milestone 4.6)
+# Investigation Evaluation Framework
 
 Repeatable evaluation of the OpsPilot investigation engine — measuring *investigation quality*, not just HTTP 200s.
 
@@ -69,6 +69,10 @@ Report: `evaluation/reports/eval_deterministic_20261208_195529.json` (post-fix r
 ### Failure found & fixed during evaluation
 
 **`insufficient_evidence` initially failed**: the catch-all "infrastructure degradation" hypothesis reached `supported` on two weak generic signals (any error logs + any non-zero error metric), producing a determined root cause where abstention was correct. **Fix**: the generic fallback evaluator now requires `support >= 3` (vs 2 for type-specific evaluators) — weak ambient signals can't manufacture a root cause. Verified: scenario now abstains correctly; all 230 tests pass.
+
+### Follow-up fix (2026-12-15): HTTP error hypotheses unreachable
+
+Live project-scoped run of `api_failure` ("Order api giving 500 error") returned `undetermined` despite `http_error_rate = 0.10 err/s` + 56 error logs. Root cause: the `http_5xx_spike` hypothesis description matched **no** `_RULES` entry, so it fell to the generic evaluator (max support 2 < threshold 3). **Fix**: added `_signals_http_error` (`http_error_rate` capability → +2, error logs → +1, degraded health → +1) with rule keywords placed after `latency` so HTTP-latency hypotheses keep their own scorer. Regression test added; 296 tests pass.
 
 ## Deterministic vs LLM comparison
 

@@ -20,6 +20,7 @@ from src.persistence.models import (
     InvestigationEvidence,
     InvestigationRecord,
     InvestigationReport,
+    Project,
 )
 
 logger = logging.getLogger(__name__)
@@ -209,6 +210,7 @@ class InvestigationRepository:
             return {
                 "investigation_id": record.id,
                 "status": record.status,
+                "project_id": record.project_id,
                 "created_at": record.created_at,
                 "started_at": record.started_at,
                 "completed_at": record.completed_at,
@@ -352,7 +354,10 @@ class InvestigationRepository:
         since: float | None = None,
         until: float | None = None,
         project_id: str | None = None,
+        owner_user_id: int | None = None,
     ) -> dict[str, Any]:
+        """owner_user_id restricts results to investigations whose project
+        belongs to that user (project-less/legacy rows are excluded)."""
         async with session_scope() as session:
             stmt = select(InvestigationRecord)
             count_stmt = select(func.count()).select_from(InvestigationRecord)
@@ -364,6 +369,10 @@ class InvestigationRepository:
             if project_id is not None:
                 stmt = stmt.where(InvestigationRecord.project_id == project_id)
                 count_stmt = count_stmt.where(InvestigationRecord.project_id == project_id)
+            if owner_user_id is not None:
+                owned = select(Project.id).where(Project.user_id == owner_user_id)
+                stmt = stmt.where(InvestigationRecord.project_id.in_(owned))
+                count_stmt = count_stmt.where(InvestigationRecord.project_id.in_(owned))
             if since is not None:
                 stmt = stmt.where(InvestigationRecord.created_at >= since)
                 count_stmt = count_stmt.where(InvestigationRecord.created_at >= since)

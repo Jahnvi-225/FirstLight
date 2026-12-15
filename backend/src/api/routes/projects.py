@@ -11,7 +11,9 @@ import time
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
+import logging
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -30,6 +32,7 @@ from src.schemas.projects import (
 )
 from src.services import crypto
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/projects", tags=["projects"])
 
 
@@ -478,3 +481,107 @@ async def _probe_github(api_base: str, owner: str, repo: str, token: str) -> dic
     if resp.status_code == 404:
         return {"type": "github", "status": "connection_failed", "detail": "repository not found", "latency_ms": latency}
     return {"type": "github", "status": "connection_failed", "detail": f"HTTP {resp.status_code}", "latency_ms": latency}
+
+
+# ---------------------------------------------------------------------------
+# Metric capability auto-detection
+# ---------------------------------------------------------------------------
+
+@router.post("/{project_id}/detect-metrics")
+async def detect_metrics(project_id: str, user: User = Depends(get_current_user)) -> dict[str, Any]:
+    """Auto-detect metric capability mappings from the project's Prometheus.
+
+    Reads the project's Prometheus metric catalog, classifies metric names
+    into standard capabilities, generates PromQL, and merges the result
+    into ``context.metrics.mappings`` (user-supplied mappings always win).
+    """
+    from src.connectors.errors import ConnectorError
+    from src.services.metric_discovery import discover_metric_mappings
+    from src.services.project_config import resolve_project_config
+
+    async with session_scope() as session:
+        project = await _get_owned_project(session, project_id, user)
+
+    cfg = await resolve_project_config(project_id)
+    if cfg is None or not cfg.prometheus_url:
+        return JSONResponse(
+            status_code=400,
+            content={"error": {"code": "NO_PROMETHEUS",
+                               "message": "project has no Prometheus integration configured"}},
+        )
+    try:
+        result = await discover_metric_mappings(cfg.prometheus_url, cfg.prometheus_token)
+    except ConnectorError as exc:
+        return JSONResponse(
+            status_code=502,
+            content={"error": {"code": "PROMETHEUS_UNREACHABLE",
+                               "message": str(exc)[:300]}},
+        )
+    except Exception as exc:
+        logger.exception("metric discovery failed for project %s", project_id)
+        return JSONResponse(
+            status_code=502,
+            content={"error": {"code": "DISCOVERY_FAILED",
+                               "message": f"{type(exc).__name__}: {exc}"[:300]}},
+        )
+
+    async with session_scope() as session:
+        project = await _get_owned_project(session, project_id, user)
+        ctx = dict(project.context or {})
+        metrics_ctx = dict(ctx.get("metrics") or {})
+        existing = dict(metrics_ctx.get("mappings") or {})
+        # detected mappings fill gaps; explicit user mappings always win
+        metrics_ctx["mappings"] = {**result["mappings"], **existing}
+        ctx["metrics"] = metrics_ctx
+        project.context = ctx
+        await session.flush()
+
+    return {
+        "detected": result["capabilities"],
+        "metric_count": result["metric_count"],
+        "mappings": result["mappings"],
+        "merged": len(metrics_ctx["mappings"]),
+    }
+
+
+@router.get("/{project_id}/metrics/query-range")
+async def project_metrics_query_range(
+    project_id: str,
+    query: str = Query(..., min_length=1, max_length=4000),
+    start: float = Query(...),
+    end: float = Query(...),
+    step: str = Query(default="60s"),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Project-scoped Prometheus range query for dashboard charts.
+
+    Runs the caller-supplied PromQL against THIS project's Prometheus
+    integration only - the same isolation rules as investigations apply.
+    """
+    from src.connectors.errors import ConnectorError
+    from src.connectors.prometheus import PrometheusConnector
+    from src.services.project_config import resolve_project_config
+
+    async with session_scope() as session:
+        await _get_owned_project(session, project_id, user)
+
+    cfg = await resolve_project_config(project_id)
+    if cfg is None or not cfg.prometheus_url:
+        return JSONResponse(
+            status_code=400,
+            content={"error": {"code": "NO_PROMETHEUS",
+                               "message": "project has no Prometheus integration configured"}},
+        )
+    connector = PrometheusConnector(
+        base_url=cfg.prometheus_url, token=cfg.prometheus_token,
+        timeout_seconds=get_settings().http_timeout_seconds,
+    )
+    try:
+        return await connector.query_range(query, start, end, step)
+    except ConnectorError as exc:
+        return JSONResponse(
+            status_code=502,
+            content={"error": {"code": "PROMETHEUS_ERROR", "message": str(exc)[:300]}},
+        )
+    finally:
+        await connector.aclose()

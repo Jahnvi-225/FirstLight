@@ -257,3 +257,79 @@ async def test_reliability_budget_exhausted_still_scored():
     sc = score_scenario(scenario(), r, "deterministic")
     assert sc.tool_calls == 40
     assert sc.iterations == 2
+
+
+# ---------------------------------------------------------------------------
+# Capability-aware deterministic scoring (project-agnostic evaluation)
+# ---------------------------------------------------------------------------
+from src.agent.nodes.evaluate import _capability_signal, _signals_db, _signals_generic, _signals_latency
+from src.agent.state import EvidenceItem
+
+
+def _prom_evidence(capability: str, value: str) -> EvidenceItem:
+    return EvidenceItem(
+        source="prometheus", tool="prometheus_query_range",
+        query='{"expr": "custom_metric"}', capability=capability,
+        data={"data": {"result": [{"metric": {}, "values": [[1, value]]}]}},
+    )
+
+
+def test_capability_signal_detects_nonzero():
+    state = {"collected_evidence": [_prom_evidence("http_error_rate", "0.5")]}
+    assert _capability_signal(state, "http_error_rate") is True
+    assert _capability_signal(state, "database_query_duration") is False
+
+
+def test_capability_signal_ignores_zero_and_unmapped():
+    state = {"collected_evidence": [
+        _prom_evidence("http_error_rate", "0"),
+        EvidenceItem(source="prometheus", tool="prometheus_query_range",
+                     query='{"expr": "up"}', data={"data": {"result": []}}),
+    ]}
+    assert _capability_signal(state, "http_error_rate") is False
+
+
+def test_generic_signals_use_capabilities_without_shoppulse_names():
+    state = {"collected_evidence": [
+        _prom_evidence("http_error_rate", "2.5"),
+        _prom_evidence("http_request_rate", "10"),
+    ]}
+    support, _ = _signals_generic(state)
+    assert support >= 1  # error-rate capability alone scores, no shoppulse_* names needed
+
+
+def test_db_signals_use_capabilities():
+    state = {"collected_evidence": [
+        _prom_evidence("database_connection_pressure", "3"),
+        _prom_evidence("database_query_duration", "0.4"),
+    ]}
+    support, _ = _signals_db(state)
+    assert support >= 3
+
+
+def test_latency_signals_use_capabilities():
+    state = {"collected_evidence": [
+        _prom_evidence("http_request_latency", "0.8"),
+    ]}
+    support, _ = _signals_latency(state)
+    assert support >= 1
+
+
+def test_http_error_hypothesis_supported_by_capability_evidence():
+    """Regression: 'HTTP 5xx error rate spike' must reach 'supported' on
+    capability evidence alone - it previously fell through to the generic
+    evaluator whose threshold (3) is unreachable, yielding 'undetermined'."""
+    from src.agent.nodes.evaluate import _score_hypothesis, _signals_http_error
+    from src.agent.state import Hypothesis
+
+    state = {"collected_evidence": [
+        _prom_evidence("http_error_rate", "0.10"),
+        _prom_evidence("http_request_rate", "0.26"),
+    ]}
+    support, _ = _signals_http_error(state)
+    assert support >= 2
+
+    h = Hypothesis(description="HTTP 5xx error rate spike on application endpoints")
+    _score_hypothesis(state, h)
+    assert h.status == "supported"
+    assert h.confidence_contribution >= 0.2

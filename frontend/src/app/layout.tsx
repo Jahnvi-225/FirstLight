@@ -9,14 +9,17 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" data-theme="dark" suppressHydrationWarning>
-      <head>
+      <body>
+        {/* theme init must run before paint; kept in body (not head) so
+            browser-extension-injected head scripts can't cause hydration
+            mismatches */}
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var t=localStorage.getItem('opspilot-theme');if(t==='light')document.documentElement.dataset.theme='light'}catch(e){}`,
           }}
         />
-      </head>
-      <body>{children}</body>
+        {children}
+      </body>
     </html>
   );
 }

@@ -24,7 +24,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       </header>
       <main className="flex-1">{children}</main>
       <footer className="border-t border-edge py-6 text-center text-xs text-gray-600">
-        FirstLight — AI-assisted DevOps investigation. Read-only integrations; recommendations only, no automated remediation.
+        FirstLight — AI-assisted DevOps investigation. Read-only integrations; recommendations only.
       </footer>
     </div>
   );

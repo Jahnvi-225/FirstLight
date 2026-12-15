@@ -20,8 +20,9 @@ from src.schemas.logs import (
     LokiQueryRequest,
     LokiQueryResponse,
 )
+from src.api.deps import require_admin
 
-router = APIRouter(prefix="/api/v1", tags=["logs"])
+router = APIRouter(prefix="/api/v1", tags=["logs"], dependencies=[Depends(require_admin)])
 
 
 def get_loki_connector(settings: Settings = Depends(get_settings)) -> LokiConnector:

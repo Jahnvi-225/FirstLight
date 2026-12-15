@@ -1,6 +1,9 @@
 // Shared TypeScript types mirroring backend schemas.
 
-export type IncidentType = "auto" | "unknown";
+export type IncidentType =
+  | "auto" | "api_failure" | "api_5xx" | "latency" | "db_issue"
+  | "payment_failure" | "deployment_regression" | "container_failure"
+  | "job_failure" | "unknown";
 
 export type Severity = "low" | "medium" | "high" | "critical";
 

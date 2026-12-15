@@ -31,12 +31,13 @@ export default function IncidentsPage() {
   }, []);
 
   const load = useCallback(() => {
+    if (!projectId) { setData({ items: [], total: 0, limit, offset }); setLoading(false); return; }
     setLoading(true); setError(null);
     api.listInvestigations({
       limit, offset,
       incident_type: type || undefined,
       status: status || undefined,
-      project_id: projectId ?? undefined,
+      project_id: projectId,
     }).then(setData).catch(setError).finally(() => setLoading(false));
   }, [type, status, offset, projectId]);
 
@@ -68,7 +69,8 @@ export default function IncidentsPage() {
         </div>
 
         {loading ? <Loading /> : error ? <ErrorState error={error} onRetry={load} />
-          : !data?.items.length ? <EmptyState message="No incidents recorded" /> : (
+          : !projectId ? <EmptyState message="No project selected — pick a project on the Projects page to see its incidents" />
+          : !data?.items.length ? <EmptyState message="No incidents recorded for this project" /> : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>

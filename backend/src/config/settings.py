@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_ttl_minutes: int = 60 * 24 * 7  # 7 days
 
+    # Comma-separated emails allowed to use the legacy env-global target
+    # (ShopPulse demo dashboard data) and run project-less investigations.
+    admin_emails: str = "jahnvi.mechlin11@gmail.com"
+
     # At-rest encryption for project integration credentials (Fernet).
     # Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     encryption_key: str = ""

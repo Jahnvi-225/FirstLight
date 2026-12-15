@@ -45,17 +45,37 @@ def _metric_signal(state: InvestigationState, needle: str) -> bool:
     """True if any prometheus evidence query mentions `needle` and has signal."""
     for e in _by_source(state, "prometheus"):
         if needle in e.query:
-            data = (e.data.get("data") or {})
-            for series in data.get("result") or []:
-                v = series.get("value")
-                if v and v[1] not in ("0", "0.0"):
+            if _series_has_signal(e.data):
+                return True
+    return False
+
+
+def _series_has_signal(data: dict[str, Any]) -> bool:
+    payload = (data.get("data") or {})
+    for series in payload.get("result") or []:
+        v = series.get("value")
+        if v and v[1] not in ("0", "0.0"):
+            return True
+        for _, val in series.get("values") or []:
+            try:
+                if float(val) != 0.0:
                     return True
-                for _, val in series.get("values") or []:
-                    try:
-                        if float(val) != 0.0:
-                            return True
-                    except (TypeError, ValueError):
-                        pass
+            except (TypeError, ValueError):
+                pass
+    return False
+
+
+def _capability_signal(state: InvestigationState, capability: str) -> bool:
+    """True if capability-tagged prometheus evidence shows a non-zero value.
+
+    Project-agnostic counterpart to _metric_signal: evidence collected via
+    context.metrics.mappings carries `capability`, so evaluation works for
+    any project, not just ShopPulse metric names.
+    """
+    for e in _evidence(state):
+        if e.capability == capability and e.source == "prometheus":
+            if _series_has_signal(e.data):
+                return True
     return False
 
 
@@ -75,13 +95,15 @@ def _commits_count(state: InvestigationState) -> int:
 
 
 def _health_degraded(state: InvestigationState) -> bool:
-    for e in _by_tool(state, "shoppulse_health"):
-        health = e.data.get("health") or e.data
-        checks = health.get("checks") or {}
-        if health.get("status") not in (None, "ok"):
-            return True
-        if (checks.get("database") or {}).get("ok") is False:
-            return True
+    for tool in ("shoppulse_health", "app_health_check"):
+        for e in _by_tool(state, tool):
+            health = e.data.get("health") or e.data
+            checks = health.get("checks") or {}
+            status = health.get("status")
+            if isinstance(status, str) and status.lower() not in ("ok", "healthy", "up", "pass", "passed"):
+                return True
+            if (checks.get("database") or {}).get("ok") is False:
+                return True
     return False
 
 
@@ -128,25 +150,49 @@ def _signals_deploy(state: InvestigationState) -> tuple[int, bool]:
 
 def _signals_db(state: InvestigationState) -> tuple[int, bool]:
     support = 0
-    if _metric_signal(state, "shoppulse_db_pool_waiting_queries"):
+    if (_capability_signal(state, "database_connection_pressure")
+            or _metric_signal(state, "shoppulse_db_pool_waiting_queries")):
         support += 2
-    if _metric_signal(state, "shoppulse_db_query_duration_seconds"):
+    if (_capability_signal(state, "database_query_duration")
+            or _metric_signal(state, "shoppulse_db_query_duration_seconds")):
         support += 1
     if _metric_signal(state, "shoppulse_db_queries_total"):
         support += 1
-    for e in _by_tool(state, "shoppulse_health"):
-        checks = (e.data.get("health") or e.data).get("checks") or {}
-        if (checks.get("database") or {}).get("ok") is False:
-            support += 2
+    for tool in ("shoppulse_health", "app_health_check"):
+        for e in _by_tool(state, tool):
+            checks = (e.data.get("health") or e.data).get("checks") or {}
+            if (checks.get("database") or {}).get("ok") is False:
+                support += 2
     contradicted = _health_degraded(state) is False and not support
     return support, contradicted
 
 
+def _signals_http_error(state: InvestigationState) -> tuple[int, bool]:
+    """HTTP 5xx / error-rate spikes - the most common API incident shape.
+
+    Without a dedicated rule these hypotheses fell through to the generic
+    catch-all whose threshold (3) is unreachable (max support 2), so every
+    api_failure/api_5xx investigation ended 'undetermined' even with clear
+    error-rate evidence.
+    """
+    support = 0
+    if (_capability_signal(state, "http_error_rate")
+            or _metric_signal(state, "shoppulse_http_errors_total")):
+        support += 2
+    if _loki_error_count(state) > 0:
+        support += 1
+    if _health_degraded(state):
+        support += 1
+    return support, False
+
+
 def _signals_payment(state: InvestigationState) -> tuple[int, bool]:
     support = 0
-    if _metric_signal(state, "shoppulse_payment_failures_total"):
+    if (_capability_signal(state, "payment_failure_rate")
+            or _metric_signal(state, "shoppulse_payment_failures_total")):
         support += 2
-    if _metric_signal(state, "shoppulse_payment_requests_total"):
+    if (_capability_signal(state, "payment_request_rate")
+            or _metric_signal(state, "shoppulse_payment_requests_total")):
         support += 1
     for e in _by_source(state, "loki"):
         if 'container="shoppulse-payment"' in e.query:
@@ -157,9 +203,11 @@ def _signals_payment(state: InvestigationState) -> tuple[int, bool]:
 
 def _signals_container(state: InvestigationState) -> tuple[int, bool]:
     support = 0
-    if _metric_signal(state, "container_cpu_usage_seconds_total"):
+    if (_capability_signal(state, "cpu_utilization")
+            or _metric_signal(state, "container_cpu_usage_seconds_total")):
         support += 1
-    if _metric_signal(state, "container_memory_working_set_bytes"):
+    if (_capability_signal(state, "memory_utilization")
+            or _metric_signal(state, "container_memory_working_set_bytes")):
         support += 1
     # 'up' metric zero for a job would show in prometheus evidence
     for e in _by_source(state, "prometheus"):
@@ -176,22 +224,26 @@ def _signals_container(state: InvestigationState) -> tuple[int, bool]:
 
 def _signals_job(state: InvestigationState) -> tuple[int, bool]:
     support = 0
-    if _metric_signal(state, "shoppulse_job_failures_total"):
+    if (_capability_signal(state, "background_job_failures")
+            or _metric_signal(state, "shoppulse_job_failures_total")):
         support += 2
-    if _metric_signal(state, "shoppulse_jobs_processed_total"):
-        support += 1
-    if _metric_signal(state, "shoppulse_job_last_success_timestamp_seconds"):
+    if (_capability_signal(state, "background_job_duration")
+            or _metric_signal(state, "shoppulse_jobs_processed_total")
+            or _metric_signal(state, "shoppulse_job_last_success_timestamp_seconds")):
         support += 1
     return support, False
 
 
 def _signals_latency(state: InvestigationState) -> tuple[int, bool]:
     support = 0
-    if _metric_signal(state, "shoppulse_http_request_duration_seconds"):
+    if (_capability_signal(state, "http_request_latency")
+            or _metric_signal(state, "shoppulse_http_request_duration_seconds")):
         support += 1
-    if _metric_signal(state, "shoppulse_db_query_duration_seconds"):
+    if (_capability_signal(state, "database_query_duration")
+            or _metric_signal(state, "shoppulse_db_query_duration_seconds")):
         support += 1
-    if _metric_signal(state, "shoppulse_db_pool_waiting_queries"):
+    if (_capability_signal(state, "database_connection_pressure")
+            or _metric_signal(state, "shoppulse_db_pool_waiting_queries")):
         support += 1
     return support, False
 
@@ -200,9 +252,11 @@ def _signals_generic(state: InvestigationState) -> tuple[int, bool]:
     support = 0
     if _loki_error_count(state) > 0:
         support += 1
-    if _metric_signal(state, "shoppulse_http_errors_total"):
+    if (_capability_signal(state, "http_error_rate")
+            or _metric_signal(state, "shoppulse_http_errors_total")):
         support += 1
-    if _metric_signal(state, "shoppulse_http_requests_total"):
+    if (_capability_signal(state, "http_request_rate")
+            or _metric_signal(state, "shoppulse_http_requests_total")):
         support += 0  # volume alone is not a fault signal
     return support, False
 
@@ -215,6 +269,8 @@ _RULES: list[tuple[tuple[str, ...], Any]] = [
     (("container", "cpu", "memory", "resource", "crash", "image", "startup"), _signals_container),
     (("job", "worker", "queue", "background", "retry"), _signals_job),
     (("latency", "slow", "delay", "timeout", "contention"), _signals_latency),
+    # after latency: "elevated HTTP request latency" must stay latency-scored
+    (("5xx", "http", "endpoint", "error rate"), _signals_http_error),
     (("dependency", "downstream"), _signals_generic),
 ]
 

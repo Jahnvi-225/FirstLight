@@ -80,7 +80,7 @@ Full per-scenario guide: **[docs/fault-simulation-guide.md](docs/fault-simulatio
 ```bash
 npm install
 cp .env.example .env
-# start postgres yourself (or: docker compose up -d db)
+# DATABASE_URL must point at Supabase (see .env.example) - no local postgres
 npx prisma migrate deploy
 npm run seed
 npm run dev          # API on :3000

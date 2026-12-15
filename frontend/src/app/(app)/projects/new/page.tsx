@@ -32,10 +32,13 @@ export default function NewProjectPage() {
   const [name, setName] = useState("");
   const [environment, setEnvironment] = useState<Env>("other");
   const [description, setDescription] = useState("");
+  const [mappingsJson, setMappingsJson] = useState("");
   const [integrations, setIntegrations] = useState<Record<IntegKey, IntegForm>>({
     prometheus: emptyInteg(), loki: emptyInteg(), app_health: emptyInteg(), github: emptyInteg(),
   });
   const [saving, setSaving] = useState(false);
+  const [detecting, setDetecting] = useState(false);
+  const [detectedCaps, setDetectedCaps] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
 
@@ -68,13 +71,57 @@ export default function NewProjectPage() {
     }
   }
 
-  async function finish() {
-    setSaving(true); setError(null);
+  async function detect() {
+    setDetecting(true); setError(null);
     try {
       let pid = projectId;
       if (!pid) {
         const p = await api.createProject({ name: name.trim(), environment, description });
         pid = p.id;
+        setProjectId(pid);
+      }
+      // detection needs the Prometheus integration persisted
+      if (integrations.prometheus.url.trim()) {
+        await api.upsertIntegration(pid, "prometheus", {
+          endpoint_url: integrations.prometheus.url.trim(),
+          auth_type: integrations.prometheus.token ? "bearer" : "none",
+          credentials: integrations.prometheus.token ? { token: integrations.prometheus.token } : null,
+        });
+      }
+      const res = await api.detectMetrics(pid);
+      setDetectedCaps(res.detected);
+      if (Object.keys(res.mappings).length) {
+        setMappingsJson(JSON.stringify(res.mappings, null, 2));
+      } else {
+        setError("No recognizable metrics found — you can still add mappings manually below.");
+      }
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : "Metric detection failed");
+    } finally {
+      setDetecting(false);
+    }
+  }
+
+  async function finish() {
+    setSaving(true); setError(null);
+    let context: Record<string, unknown> | undefined;
+    if (mappingsJson.trim()) {
+      try {
+        context = { metrics: { mappings: JSON.parse(mappingsJson) } };
+      } catch {
+        setError("Metric capability mappings must be valid JSON");
+        setSaving(false);
+        return;
+      }
+    }
+    try {
+      let pid = projectId;
+      if (!pid) {
+        const p = await api.createProject({ name: name.trim(), environment, description, context });
+        pid = p.id;
+      } else if (context) {
+        // project may already exist (created during Test Connection)
+        await api.updateProject(pid, { context });
       }
       // Persist any integrations that were filled but not yet saved.
       for (const { key } of INTEGRATIONS) {
@@ -138,6 +185,16 @@ export default function NewProjectPage() {
                 placeholder="What does this project do?"
                 className="w-full bg-gray-900 border border-edge rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-emerald-500/60" />
             </Field>
+            <Field label="Metric capability mappings (advanced, optional)">
+              <textarea value={mappingsJson} onChange={(e) => setMappingsJson(e.target.value)} rows={4}
+                placeholder={'{"http_request_latency": {"queries": [{"name": "p95", "instant": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket[5m])))"}]}}'}
+                className="w-full bg-gray-900 border border-edge rounded-lg px-3 py-2 font-mono text-xs focus:outline-none focus:border-emerald-500/60" />
+              <p className="text-[11px] text-gray-600 mt-1.5">
+                Map capabilities (http_request_latency, http_error_rate, database_query_duration, database_connection_pressure,
+                cpu_utilization, memory_utilization, background_job_failures…) to your app&apos;s PromQL so investigations can score findings.
+                Tip: use <span className="text-emerald-400">Auto-detect</span> on the Review step to generate these from your Prometheus automatically.
+              </p>
+            </Field>
           </div>
         </Card>
       )}
@@ -190,6 +247,36 @@ export default function NewProjectPage() {
               ))}
             </div>
           </dl>
+
+          <div className="mt-4 rounded-lg border border-edge p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-200">Metric capability detection</p>
+                <p className="text-[11px] text-gray-600 mt-0.5">
+                  Reads your Prometheus metric catalog and auto-maps capabilities — no manual PromQL needed.
+                </p>
+              </div>
+              <button type="button" onClick={detect} disabled={detecting || !integrations.prometheus.url.trim()}
+                className="text-xs bg-gray-800 hover:bg-gray-700 border border-edge rounded px-3 py-1.5 text-emerald-300 disabled:opacity-40 inline-flex items-center gap-1.5 shrink-0">
+                {detecting && <Loader2 className="w-3 h-3 animate-spin" />}
+                {detectedCaps.length ? "Re-detect" : "Auto-detect"}
+              </button>
+            </div>
+            {detectedCaps.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {detectedCaps.map((c) => (
+                  <span key={c} className="text-[10px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 rounded px-1.5 py-0.5">{c}</span>
+                ))}
+              </div>
+            )}
+            {mappingsJson.trim() && (
+              <details className="text-xs">
+                <summary className="text-gray-500 cursor-pointer hover:text-gray-300">View generated mappings</summary>
+                <pre className="mt-2 max-h-48 overflow-auto bg-gray-950 border border-edge rounded p-2 text-[10px] text-gray-400">{mappingsJson}</pre>
+              </details>
+            )}
+          </div>
+
           {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
         </Card>
       )}

@@ -142,6 +142,11 @@ class PrometheusConnector:
         )
         return self._unwrap(payload)
 
+    async def metric_names(self) -> list[str]:
+        """All metric names known to Prometheus (__name__ label values)."""
+        payload = await self._get("/api/v1/label/__name__/values", {})
+        return [str(n) for n in (payload.get("data") or [])]
+
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------

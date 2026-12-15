@@ -6,6 +6,7 @@ import {
   CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { api } from "@/lib/api";
+import { getUser } from "@/lib/auth";
 import { getSelectedProjectId, PROJECT_CHANGE_EVENT } from "@/lib/project";
 import type {
   ConnectorHealth, InvestigationHealth, InvestigationListItem,
@@ -46,10 +47,6 @@ function mergePoints(...series: ChartPoint[][]): ChartPoint[] {
   return [...map.values()].sort((a, b) => a.t - b.t);
 }
 
-function rangeQuery(query: string, minutes = 30) {
-  const end = Math.floor(Date.now() / 1000);
-  return api.prometheusQueryRange(query, end - minutes * 60, end, "60s");
-}
 
 const CHARTS = [
   { key: "reqRate", label: "Request rate (req/s)", query: "sum(rate(shoppulse_http_requests_total[5m]))", color: "#34d399", fill: "rgba(52,211,153,0.08)" },
@@ -62,6 +59,9 @@ export default function OverviewPage() {
   const [theme] = useTheme();
   const light = theme === "light";
   const [projectId, setProjectId] = useState<string | null>(null);
+  // The env-global ShopPulse dashboard target is admin-only; other users
+  // only ever see their own project-scoped data.
+  const isAdmin = Boolean(getUser()?.is_admin);
 
   useEffect(() => {
     const sync = () => setProjectId(getSelectedProjectId());
@@ -71,29 +71,74 @@ export default function OverviewPage() {
   }, []);
 
   const invHealth = useAsync(() => api.investigationHealth());
-  const connHealth = useAsync(async () => {
-    const names = ["prometheus", "loki", "shoppulse", "github"] as const;
-    const out: Record<string, ConnectorHealth> = {};
-    await Promise.all(names.map(async (n) => {
-      try { out[n] = await api.connectorHealth(n); } catch { out[n] = { status: "unreachable" }; }
-    }));
-    return out;
-  });
-  const recent = useAsync(() => api.listInvestigations({ limit: 5, project_id: projectId ?? undefined }), [projectId]);
   const projectStatus = useAsync(
     () => (projectId ? api.getProjectStatus(projectId).catch(() => null) : Promise.resolve(null)),
     [projectId]);
-  const shoppulse = useAsync(() => api.shoppulseHealthDetails().catch(() => null));
-  const commits = useAsync(() => api.githubCommits(3).catch(() => null));
+  // Live ShopPulse charts only make sense for the shoppulse-profile project
+  // on the admin demo target - everything else is project-scoped.
+  const isShoppulseProject = projectStatus.data?.project.profile === "shoppulse";
+  const showLegacyTarget = isAdmin && isShoppulseProject;
+
+  const recent = useAsync(
+    () => (projectId
+      ? api.listInvestigations({ limit: 5, project_id: projectId })
+      : Promise.resolve({ items: [], total: 0, limit: 5, offset: 0 })),
+    [projectId]);
+  const shoppulse = useAsync(() => (showLegacyTarget ? api.shoppulseHealthDetails().catch(() => null) : Promise.resolve(null)));
+  const commits = useAsync(() => (showLegacyTarget ? api.githubCommits(3).catch(() => null) : Promise.resolve(null)));
+  const projectDetail = useAsync(
+    () => (projectId ? api.getProject(projectId).catch(() => null) : Promise.resolve(null)),
+    [projectId]);
+  const detectedCaps = Object.keys(
+    (((projectDetail.data?.context as Record<string, unknown> | undefined)?.metrics as Record<string, unknown> | undefined)?.mappings as Record<string, unknown> | undefined) ?? {}
+  );
+  const capMappings = (((projectDetail.data?.context as Record<string, unknown> | undefined)?.metrics as Record<string, unknown> | undefined)?.mappings ?? {}) as Record<string, { queries: { name: string; instant: string }[] }>;
+  const capEntries = Object.entries(capMappings);
+  // Project-scoped metric charts: run each capability's PromQL as a range
+  // query against THIS project's Prometheus (never the legacy target).
+  const capCharts = useAsync(async () => {
+    if (!projectId || !capEntries.length) return [];
+    const end = Math.floor(Date.now() / 1000);
+    const out: { capability: string; matrix: PrometheusMatrix | null }[] = [];
+    for (const [cap, m] of capEntries) {
+      const q = m.queries?.[0]?.instant;
+      if (!q) continue;
+      const matrix = await api.projectMetricsQueryRange(projectId, q, end - 1800, end, "60s").catch(() => null);
+      out.push({ capability: cap, matrix });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, projectDetail.data]);
+  // Classic metric charts now run against the SELECTED project's
+  // Prometheus - same queries as before, but project-scoped.
   const charts = useAsync(async () => {
-    const results = await Promise.all(CHARTS.map((c) => rangeQuery(c.query).catch(() => null)));
-    return results;
-  });
+    if (!projectId) return [] as (PrometheusMatrix | null)[];
+    const end = Math.floor(Date.now() / 1000);
+    return Promise.all(CHARTS.map((c) =>
+      api.projectMetricsQueryRange(projectId, c.query, end - 1800, end, "60s").catch(() => null)));
+  }, [projectId]);
+  const classicHasData = Boolean(charts.data?.some((m) => (m?.data?.result?.length ?? 0) > 0));
 
   const ih: InvestigationHealth | null = invHealth.data;
-  const integrationsUp = connHealth.data
-    ? Object.values(connHealth.data).filter((c) => c.reachable ?? c.healthy ?? c.status === "ok").length
-    : 0;
+
+  if (!projectId) {
+    return (
+      <div className="space-y-6">
+        <header>
+          <h1 className="text-2xl font-bold accent-text">Overview</h1>
+        </header>
+        <Card>
+          <EmptyState message="No project selected — pick a project on the Projects page to see its dashboard" />
+          <p className="text-center -mt-6 pb-4">
+            <Link href="/projects" className="text-sm text-emerald-400 hover:text-emerald-300">Go to Projects →</Link>
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
+  const projectIntegrations = projectStatus.data?.integrations ?? [];
+  const integrationsUp = projectIntegrations.filter((i) => i.status === "connected").length;
 
   return (
     <div className="space-y-6">
@@ -102,8 +147,8 @@ export default function OverviewPage() {
         <p className="text-sm text-gray-500 mt-1">
           {projectStatus.data
             ? <>Project: <span className="text-gray-300 font-medium">{projectStatus.data.project.name}</span>
-                <span className="text-gray-600"> · {projectStatus.data.project.environment} · {projectStatus.data.project.profile}</span></>
-            : "Connected App observability · AI investigation engine"}
+                <span className="text-gray-600"> · {projectStatus.data.project.environment}</span></>
+            : "Project observability · AI investigation engine"}
         </p>
       </header>
 
@@ -114,12 +159,57 @@ export default function OverviewPage() {
           tone={ih?.status === "ok" ? "good" : "warn"} />
         <StatCard label="MCP reachable" value={ih ? (ih.mcp_reachable ? "Yes" : "No") : "…"}
           tone={ih?.mcp_reachable ? "good" : "bad"} />
-        <StatCard label="Integrations" value={connHealth.data ? `${integrationsUp}/4` : "…"}
-          tone={integrationsUp === 4 ? "good" : "warn"} />
+        <StatCard label="Integrations" value={projectStatus.data ? `${integrationsUp}/${projectIntegrations.length || "—"}` : "…"}
+          tone={projectIntegrations.length > 0 && integrationsUp === projectIntegrations.length ? "good" : "warn"} />
         <StatCard label="Investigations" value={recent.data ? String(recent.data.total) : "…"} />
       </div>
 
-      {/* charts */}
+      {/* charts — live ShopPulse metrics only on the admin demo target */}
+      {!classicHasData ? (
+        capCharts.data?.length ? (
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            {capCharts.data.map(({ capability, matrix }, idx) => {
+              const pts = matrixToPoints(matrix, "v");
+              return (
+                <Card key={capability} title={capability.replace(/_/g, " ")} className="min-w-0">
+                  {capCharts.loading ? <Loading /> : pts.length === 0
+                    ? <EmptyState message="No metric data in window" />
+                    : (
+                      <div className="h-44">
+                        <ResponsiveContainer>
+                          <LineChart data={pts} margin={{ left: -18, right: 8, top: 4, bottom: 0 }}>
+                            <CartesianGrid stroke={light ? "rgba(100,116,139,0.18)" : "rgba(148,163,184,0.08)"} vertical={false} />
+                            <XAxis dataKey="t" tickFormatter={(t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} stroke={light ? "#94a3b8" : "#475569"} fontSize={11} tickLine={false} axisLine={false} />
+                            <YAxis stroke={light ? "#94a3b8" : "#475569"} fontSize={11} tickLine={false} axisLine={false} width={40} />
+                            <Tooltip contentStyle={{ background: light ? "#ffffff" : "#0d1526", border: `1px solid ${light ? "#e2e8f0" : "rgba(148,163,184,0.15)"}`, borderRadius: 8, fontSize: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.15)" }} labelStyle={{ color: light ? "#64748b" : "#94a3b8" }} itemStyle={{ color: light ? "#0f172a" : "#e2e8f0" }} labelFormatter={(t) => new Date(Number(t)).toLocaleTimeString()} />
+                            <Line type="monotone" dataKey="v" stroke={["#34d399", "#60a5fa", "#fbbf24", "#a78bfa", "#fb7185", "#38bdf8"][idx % 6]} dot={false} strokeWidth={2} isAnimationActive={false} />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+                </Card>
+              );
+            })}
+          </div>
+        ) : (
+        <Card title="Metric capabilities">
+          {detectedCaps.length ? (
+            <div className="space-y-2">
+              <p className="text-xs text-gray-500">
+                {detectedCaps.length} capabilities mapped — investigations query these on every run.
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {detectedCaps.map((c) => (
+                  <span key={c} className="text-[10px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 rounded px-1.5 py-0.5">{c}</span>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <EmptyState message="No metric mappings yet — use Auto-detect on the Projects page so investigations can score findings" />
+          )}
+        </Card>
+        )
+      ) : (
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {CHARTS.map((c, i) => {
           const pts = matrixToPoints(charts.data?.[i] ?? null, c.key);
@@ -145,6 +235,7 @@ export default function OverviewPage() {
           );
         })}
       </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* recent investigations */}
@@ -172,8 +263,27 @@ export default function OverviewPage() {
             )}
         </Card>
 
-        {/* right column: app health + deployments */}
+        {/* right column: app health + deployments (ShopPulse) / project integrations (others) */}
         <div className="space-y-4">
+          {!showLegacyTarget && (
+            <Card title="Project integrations">
+              {projectStatus.data ? (
+                <ul className="space-y-1.5">
+                  {projectStatus.data.integrations.map((i) => (
+                    <li key={i.type} className="flex items-center justify-between text-sm">
+                      <span className="text-gray-300 capitalize">{i.type.replace(/_/g, " ")}</span>
+                      <StatusBadge status={i.status === "connected" ? "ok" : i.status === "auth_failed" ? "degraded" : "unreachable"} />
+                    </li>
+                  ))}
+                  {!projectStatus.data.integrations.length && (
+                    <li className="text-xs text-gray-500">No integrations configured</li>
+                  )}
+                </ul>
+              ) : <Loading />}
+            </Card>
+          )}
+          {showLegacyTarget && (
+          <>
           <Card title="Connected App health">
             {shoppulse.loading ? <Loading /> : !shoppulse.data ? <p className="text-xs text-gray-500">Unavailable</p> : (
               <dl className="space-y-1.5 text-sm">
@@ -201,6 +311,8 @@ export default function OverviewPage() {
               </ul>
             )}
           </Card>
+          </>
+          )}
         </div>
       </div>
     </div>

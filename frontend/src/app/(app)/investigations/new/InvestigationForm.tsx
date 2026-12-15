@@ -6,14 +6,19 @@ import { AlertTriangle, FolderKanban, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { api, ApiRequestError } from "@/lib/api";
 import { getSelectedProjectId, PROJECT_CHANGE_EVENT } from "@/lib/project";
-import { type Project, type Severity } from "@/lib/types";
+import { incidentTypeLabel, type IncidentType, type Project, type Severity } from "@/lib/types";
 import { Card } from "@/components/ui";
 
 const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
+const INCIDENT_TYPES: IncidentType[] = [
+  "auto", "api_failure", "api_5xx", "latency", "db_issue", "payment_failure",
+  "deployment_regression", "container_failure", "job_failure", "unknown",
+];
 const WINDOWS = [15, 30, 60, 120, 360, 1440];
 
 export default function InvestigationForm() {
   const router = useRouter();
+  const [incidentType, setIncidentType] = useState<IncidentType>("auto");
   const [description, setDescription] = useState("");
   const [severity, setSeverity] = useState<Severity>("medium");
   const [services, setServices] = useState("");
@@ -23,6 +28,8 @@ export default function InvestigationForm() {
   const [error, setError] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string>("");
+  // Investigations always run against the selected project.
+  const blocked = !projectId;
 
   // Investigation is locked to the project selected on the Projects page -
   // no per-form override. Data shown/submitted is that project's only.
@@ -47,7 +54,7 @@ export default function InvestigationForm() {
     setSubmitting(true); setError(null); setQueuedId(null);
     try {
       const res = await api.createInvestigation({
-        incident_type: "auto",
+        incident_type: incidentType,
         incident_description: description,
         severity,
         affected_services: services.split(",").map((s) => s.trim()).filter(Boolean),
@@ -76,15 +83,31 @@ export default function InvestigationForm() {
               <span className="text-gray-300 font-medium">
                 {projectId
                   ? projects.find((p) => p.id === projectId)?.name ?? "Selected project"
-                  : "Default target (ShopPulse demo)"}
+                  : "None selected"}
               </span>
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <Field label="Incident type">
+              <select value={incidentType} onChange={(e) => setIncidentType(e.target.value as IncidentType)}
+                className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm">
+                {INCIDENT_TYPES.map((t) => <option key={t} value={t}>{incidentTypeLabel(t)}</option>)}
+              </select>
+            </Field>
             <Field label="Severity">
               <select value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}
                 className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm">
                 {SEVERITIES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </Field>
+            <Field label="Investigation window">
+              <select value={windowMin} onChange={(e) => setWindowMin(Number(e.target.value))}
+                className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm">
+                {WINDOWS.map((w) => (
+                  <option key={w} value={w}>
+                    {w < 60 ? `${w} min` : w < 1440 ? `${w / 60} h` : "24 h"}
+                  </option>
+                ))}
               </select>
             </Field>
           </div>
@@ -99,31 +122,19 @@ export default function InvestigationForm() {
                 placeholder="api, db, payment"
                 className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm" />
             </Field>
-            <Field label="Investigation window">
-              <select value={windowMin} onChange={(e) => setWindowMin(Number(e.target.value))}
-                className="w-full bg-gray-900 border border-edge rounded px-3 py-2 text-sm">
-                {WINDOWS.map((w) => (
-                  <option key={w} value={w}>
-                    {w < 60 ? `${w} min` : w < 1440 ? `${w / 60} h` : "24 h"}
-                  </option>
-                ))}
-              </select>
-            </Field>
           </div>
-          {!projectId && projects.length > 0 && (
-            <p className="text-xs text-gray-500">
-              No project selected — this uses the default ShopPulse target.{" "}
-              <Link href="/projects" className="text-emerald-400 hover:text-emerald-300">Pick a project</Link>{" "}
-              on the Projects page to scope it.
+          {!projectId && (
+            <p className="text-xs text-amber-400/90">
+              No project selected —{" "}
+              <Link href="/projects" className="text-emerald-400 hover:text-emerald-300">pick a project</Link>{" "}
+              on the Projects page to run an investigation
+              {projects.length === 0 && (
+                <>{" "}— or <Link href="/projects/new" className="text-emerald-400 hover:text-emerald-300">create one</Link></>
+              )}
+              .
             </p>
           )}
-          {!projectId && !projects.length && (
-            <p className="text-xs text-gray-500">
-              No projects yet — investigations use the default ShopPulse target.{" "}
-              <Link href="/projects/new" className="text-emerald-400 hover:text-emerald-300">Add a project</Link>
-            </p>
-          )}
-          <button type="submit" disabled={submitting || queuedId !== null || description.trim().length < 3}
+          <button type="submit" disabled={submitting || queuedId !== null || blocked || description.trim().length < 3}
             className="inline-flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 disabled:opacity-50 text-white text-sm font-medium rounded-lg px-5 py-2.5 shadow-lg shadow-emerald-500/20 transition-all">
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             {submitting ? "Queueing…" : "Run investigation"}

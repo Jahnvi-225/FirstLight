@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from src.api.deps import get_current_user
+from src.api.deps import get_current_user, is_admin_user
 from src.persistence.db import session_scope
 from src.persistence.models import User
 from src.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserResponse
@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
 def _user_response(user: User) -> UserResponse:
-    return UserResponse(id=user.id, email=user.email, created_at=user.created_at)
+    return UserResponse(id=user.id, email=user.email, created_at=user.created_at, is_admin=is_admin_user(user))
 
 
 @router.post("/register", response_model=TokenResponse, status_code=201)

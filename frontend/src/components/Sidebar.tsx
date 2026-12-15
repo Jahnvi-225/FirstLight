@@ -53,18 +53,6 @@ export default function Sidebar() {
           </div>
         </div>
       </div>
-      {selected && (
-        <div className="px-3 pb-2">
-          <label className="block text-[10px] uppercase tracking-wider text-gray-600 mb-1 px-1">
-            Active project
-          </label>
-          <Link href="/projects"
-            className="flex items-center justify-between gap-2 bg-gray-900 border border-edge rounded-lg px-2.5 py-2 text-xs text-gray-200 hover:border-emerald-500/50 transition-colors">
-            <span className="truncate">{projects.find((p) => p.id === selected)?.name ?? "Project"}</span>
-            <span className="text-gray-600 shrink-0">change →</span>
-          </Link>
-        </div>
-      )}
       <nav className="flex-1 py-4 px-3 space-y-1">
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = pathname.startsWith(href);
