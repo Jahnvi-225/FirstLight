@@ -107,19 +107,11 @@ jobs:
           Write-Host ".env written ($($lines.Count) lines)"
 
       - name: Docker Hub login
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if (-not [string]::IsNullOrWhiteSpace($env:DOCKERHUB_USERNAME) -and -not [string]::IsNullOrWhiteSpace($env:DOCKERHUB_TOKEN)) {
-            $user = $env:DOCKERHUB_USERNAME.Trim()
-            $token = $env:DOCKERHUB_TOKEN.Trim()
-            $token | docker login -u $user --password-stdin
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } else {
-            Write-Host "DOCKERHUB_USERNAME/DOCKERHUB_TOKEN not set; skipping docker login."
-          }
+        if: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build & start stack
         run: |
