@@ -1,4 +1,4 @@
-# FirstLight (OpsPilot) — Platform Documentation
+# FirstLight — Platform Documentation
 
 FirstLight is a multi-tenant DevOps observability and **AI-assisted incident investigation** platform. It investigates external systems **read-only** — it never writes to, restarts, or modifies any observed system.
 
