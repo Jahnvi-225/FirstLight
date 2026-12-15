@@ -49,6 +49,7 @@ jobs:
           LLM_TIMEOUT_SECONDS: ${{ secrets.LLM_TIMEOUT_SECONDS }}
           HTTP_TIMEOUT_SECONDS: ${{ secrets.HTTP_TIMEOUT_SECONDS }}
           EVIDENCE_PAYLOAD_MAX_BYTES: ${{ secrets.EVIDENCE_PAYLOAD_MAX_BYTES }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
           $ErrorActionPreference = 'Stop'
 
@@ -97,6 +98,7 @@ jobs:
             "LLM_TIMEOUT_SECONDS=$(Get-EnvOrDefault 'LLM_TIMEOUT_SECONDS' '30')"
             "HTTP_TIMEOUT_SECONDS=$(Get-EnvOrDefault 'HTTP_TIMEOUT_SECONDS' '10')"
             "EVIDENCE_PAYLOAD_MAX_BYTES=$(Get-EnvOrDefault 'EVIDENCE_PAYLOAD_MAX_BYTES' '51200')"
+            "DOCKERHUB_USERNAME=$((Get-EnvOrDefault 'DOCKERHUB_USERNAME' 'firstlight').Trim())"
           )
 
           $envPath = Join-Path (Get-Location) ".env"
@@ -111,7 +113,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not [string]::IsNullOrWhiteSpace($env:DOCKERHUB_USERNAME) -and -not [string]::IsNullOrWhiteSpace($env:DOCKERHUB_TOKEN)) {
-            $env:DOCKERHUB_TOKEN | docker login -u $env:DOCKERHUB_USERNAME --password-stdin
+            $user = $env:DOCKERHUB_USERNAME.Trim()
+            $token = $env:DOCKERHUB_TOKEN.Trim()
+            $token | docker login -u $user --password-stdin
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             Write-Host "DOCKERHUB_USERNAME/DOCKERHUB_TOKEN not set; skipping docker login."
@@ -122,6 +126,34 @@ jobs:
           $ErrorActionPreference = 'Stop'
           docker compose -f docker-compose.prod.yml --env-file .env up -d --build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Tag & push images to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not [string]::IsNullOrWhiteSpace($env:DOCKERHUB_USERNAME) -and -not [string]::IsNullOrWhiteSpace($env:DOCKERHUB_TOKEN)) {
+            $user = $env:DOCKERHUB_USERNAME.Trim()
+            $sha = $env:IMAGE_TAG.Substring(0, 7)
+
+            docker tag "$user/firstlight-backend:latest" "$user/firstlight-backend:$sha"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            docker tag "$user/firstlight-frontend:latest" "$user/firstlight-frontend:$sha"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            docker push "$user/firstlight-backend:latest"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            docker push "$user/firstlight-backend:$sha"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            docker push "$user/firstlight-frontend:latest"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            docker push "$user/firstlight-frontend:$sha"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "DOCKERHUB_USERNAME/DOCKERHUB_TOKEN not set; skipping image push."
+          }
 
       - name: Health check
         run: |
