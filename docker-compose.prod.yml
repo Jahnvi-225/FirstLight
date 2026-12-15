@@ -27,13 +27,6 @@ services:
       JWT_SECRET: ${OPILOT_JWT_SECRET}
       ENCRYPTION_KEY: ${OPILOT_ENCRYPTION_KEY}
       ADMIN_EMAILS: ${OPILOT_ADMIN_EMAILS}
-      # --- legacy env-global target (admin-only; optional) ---
-      # Point these at YOUR monitoring stack if you want the admin demo
-      # target. Regular users always use per-project integrations instead.
-      PROMETHEUS_URL: ${LEGACY_PROMETHEUS_URL:-}
-      LOKI_URL: ${LEGACY_LOKI_URL:-}
-      SHOPPULSE_API_URL: ${LEGACY_APP_HEALTH_URL:-}
-      SHOPPULSE_DEMO_TOKEN: ${LEGACY_APP_TOKEN:-}
       # --- github (deployment/change evidence default) ---
       GITHUB_REPO_OWNER: ${GITHUB_REPO_OWNER}
       GITHUB_REPO_NAME: ${GITHUB_REPO_NAME}
@@ -94,7 +87,3 @@ services:
 networks:
   firstlight:
     driver: bridge
-
-volumes:
-  # caddy-data:
-  # caddy-config:
