@@ -18,6 +18,6 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0
 COPY --from=build /app/.next ./.next
 COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/package.json ./next.config.ts ./
+COPY --from=build /app/package.json /app/next.config.ts ./
 EXPOSE 3002
 CMD ["npx", "next", "start", "-p", "3002"]
