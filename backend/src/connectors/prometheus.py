@@ -42,11 +42,14 @@ class PrometheusConnector:
         self,
         base_url: str,
         timeout_seconds: float = 10.0,
+        token: str = "",
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
+            headers=headers,
             timeout=httpx.Timeout(timeout_seconds),
             transport=transport,
         )
@@ -138,6 +141,11 @@ class PrometheusConnector:
             params={"query": promql, "start": start, "end": end, "step": step},
         )
         return self._unwrap(payload)
+
+    async def metric_names(self) -> list[str]:
+        """All metric names known to Prometheus (__name__ label values)."""
+        payload = await self._get("/api/v1/label/__name__/values", {})
+        return [str(n) for n in (payload.get("data") or [])]
 
     # ------------------------------------------------------------------
     # Internals

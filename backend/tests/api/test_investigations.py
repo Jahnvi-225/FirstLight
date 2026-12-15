@@ -18,6 +18,31 @@ from src.persistence.repository import get_repository
 
 client = TestClient(app)
 
+_ADMIN_TOKEN: str | None = None
+
+
+def _admin_token() -> str:
+    """Project-less investigations are admin-only - tests authenticate as
+    the configured admin email."""
+    global _ADMIN_TOKEN
+    if _ADMIN_TOKEN is None:
+        resp = client.post("/api/v1/auth/register", json={
+            "email": "jahnvi.mechlin11@gmail.com",
+            "password": "password123", "confirm_password": "password123",
+        })
+        if resp.status_code == 201:
+            _ADMIN_TOKEN = resp.json()["access_token"]
+        else:
+            resp = client.post("/api/v1/auth/login", json={
+                "email": "jahnvi.mechlin11@gmail.com", "password": "password123",
+            })
+            _ADMIN_TOKEN = resp.json()["access_token"]
+    return _ADMIN_TOKEN
+
+
+def auth() -> dict:
+    return {"Authorization": f"Bearer {_admin_token()}"}
+
 
 @pytest.fixture(scope="module", autouse=True)
 def _test_db(tmp_path_factory):
@@ -33,7 +58,7 @@ def _test_db(tmp_path_factory):
 def post(**body):
     payload = {"incident_description": "test incident description"}
     payload.update(body)
-    return client.post("/api/v1/investigations", json=payload)
+    return client.post("/api/v1/investigations", json=payload, headers=auth())
 
 
 # ---------------------------------------------------------------------------
@@ -45,7 +70,7 @@ def test_invalid_incident_type_rejected():
 
 
 def test_missing_description_rejected():
-    resp = client.post("/api/v1/investigations", json={"incident_type": "api_failure"})
+    resp = client.post("/api/v1/investigations", json={"incident_type": "auto"})
     assert resp.status_code == 422
 
 
@@ -63,7 +88,7 @@ def test_invalid_window_rejected():
 # Async submission contract
 # ---------------------------------------------------------------------------
 def test_submission_returns_202_queued():
-    resp = post(incident_type="api_failure", severity="high",
+    resp = post(incident_type="auto", severity="high",
                 investigation_window_minutes=30)
     assert resp.status_code == 202
     body = resp.json()
@@ -73,11 +98,11 @@ def test_submission_returns_202_queued():
 
 
 async def test_queued_record_fields():
-    resp = post(incident_type="db_issue", investigation_window_minutes=45)
+    resp = post(incident_type="auto", investigation_window_minutes=45)
     inv_id = resp.json()["investigation_id"]
     rec = await get_repository().get_investigation(inv_id)
     assert rec["status"] == "queued"
-    assert rec["incident_type"] == "db_issue"
+    assert rec["incident_type"] == "auto"
     assert rec["severity"] == "medium"
 
     # window_minutes is stored for the worker to rebuild the payload
@@ -96,7 +121,7 @@ async def test_queued_record_fields():
 def test_status_endpoint_queued():
     resp = post()
     inv_id = resp.json()["investigation_id"]
-    st = client.get(f"/api/v1/investigations/{inv_id}/status")
+    st = client.get(f"/api/v1/investigations/{inv_id}/status", headers=auth())
     assert st.status_code == 200
     body = st.json()
     assert body["investigation_id"] == inv_id
@@ -107,7 +132,7 @@ def test_status_endpoint_queued():
 
 
 def test_status_endpoint_unknown_404():
-    resp = client.get("/api/v1/investigations/inv_nope/status")
+    resp = client.get("/api/v1/investigations/inv_nope/status", headers=auth())
     assert resp.status_code == 404
 
 
@@ -115,9 +140,9 @@ def test_status_endpoint_unknown_404():
 # History / detail still work for queued records
 # ---------------------------------------------------------------------------
 def test_list_includes_queued():
-    resp = post(incident_type="latency")
+    resp = post(incident_type="auto")
     inv_id = resp.json()["investigation_id"]
-    lst = client.get("/api/v1/investigations?status=queued&limit=50")
+    lst = client.get("/api/v1/investigations?status=queued&limit=50", headers=auth())
     assert lst.status_code == 200
     items = lst.json()["items"]
     assert any(i["id"] == inv_id and i["status"] == "queued" for i in items)
@@ -126,7 +151,7 @@ def test_list_includes_queued():
 def test_detail_for_queued_has_no_report():
     resp = post()
     inv_id = resp.json()["investigation_id"]
-    d = client.get(f"/api/v1/investigations/{inv_id}")
+    d = client.get(f"/api/v1/investigations/{inv_id}", headers=auth())
     assert d.status_code == 200
     body = d.json()
     assert body["status"] == "queued"
@@ -144,7 +169,7 @@ def test_health_endpoint_mcp_down(monkeypatch):
         async def __aexit__(self, *a):
             pass
     monkeypatch.setattr(inv_routes, "McpExecutor", type("E", (), {"from_settings": staticmethod(lambda: FakeEx())}))
-    resp = client.get("/api/v1/investigations/health")
+    resp = client.get("/api/v1/investigations/health", headers=auth())
     assert resp.status_code == 200
     body = resp.json()
     assert body["engine"] == "langgraph"
@@ -160,7 +185,7 @@ def test_health_endpoint_mcp_up(monkeypatch):
         async def __aexit__(self, *a):
             pass
     monkeypatch.setattr(inv_routes, "McpExecutor", type("E", (), {"from_settings": staticmethod(lambda: FakeEx())}))
-    resp = client.get("/api/v1/investigations/health")
+    resp = client.get("/api/v1/investigations/health", headers=auth())
     body = resp.json()
     assert body["mcp_reachable"] is True
     assert body["mcp_tools_available"] == 3
@@ -168,7 +193,7 @@ def test_health_endpoint_mcp_up(monkeypatch):
 
 
 def test_health_includes_db_check():
-    resp = client.get("/api/v1/investigations/health")
+    resp = client.get("/api/v1/investigations/health", headers=auth())
     assert resp.status_code == 200
     body = resp.json()
     assert "engine" in body and "mcp_reachable" in body
@@ -184,8 +209,8 @@ async def test_concurrent_submissions_isolated():
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
         r1, r2 = await asyncio.gather(
-            ac.post("/api/v1/investigations", json={"incident_description": "first incident"}),
-            ac.post("/api/v1/investigations", json={"incident_description": "second incident"}),
+            ac.post("/api/v1/investigations", json={"incident_description": "first incident"}, headers=auth()),
+            ac.post("/api/v1/investigations", json={"incident_description": "second incident"}, headers=auth()),
         )
     assert r1.status_code == 202 and r2.status_code == 202
     assert r1.json()["investigation_id"] != r2.json()["investigation_id"]

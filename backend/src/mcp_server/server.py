@@ -22,6 +22,7 @@ mcp = MCPServer(
 
 # Import tool modules for registration side-effects.
 from src.mcp_server.tools import (  # noqa: E402,F401
+    app_tools,
     github_tools,
     loki_tools,
     prometheus_tools,

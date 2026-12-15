@@ -58,11 +58,14 @@ class LokiConnector:
         self,
         base_url: str,
         timeout_seconds: float = 10.0,
+        token: str = "",
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
+            headers=headers,
             timeout=httpx.Timeout(timeout_seconds),
             transport=transport,
         )

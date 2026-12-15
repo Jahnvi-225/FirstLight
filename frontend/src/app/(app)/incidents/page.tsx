@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { getSelectedProjectId, PROJECT_CHANGE_EVENT } from "@/lib/project";
 import { incidentTypeLabel } from "@/lib/types";
 import type { InvestigationListItem, InvestigationListResponse } from "@/lib/types";
 import { Card, ConfidenceBar, EmptyState, ErrorState, Loading, SeverityBadge, StatusBadge } from "@/components/ui";
 
-const TYPES = ["", "api_failure", "api_5xx", "latency", "db_issue", "payment_failure",
+const TYPES = ["", "auto", "api_failure", "api_5xx", "latency", "db_issue", "payment_failure",
   "deployment_regression", "container_failure", "job_failure", "unknown"];
 const STATUSES = ["", "queued", "investigating", "completed", "failed"];
 
@@ -20,14 +21,25 @@ export default function IncidentsPage() {
   const [offset, setOffset] = useState(0);
   const limit = 15;
 
+  const [projectId, setProjectId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => setProjectId(getSelectedProjectId());
+    sync();
+    window.addEventListener(PROJECT_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(PROJECT_CHANGE_EVENT, sync);
+  }, []);
+
   const load = useCallback(() => {
+    if (!projectId) { setData({ items: [], total: 0, limit, offset }); setLoading(false); return; }
     setLoading(true); setError(null);
     api.listInvestigations({
       limit, offset,
       incident_type: type || undefined,
       status: status || undefined,
+      project_id: projectId,
     }).then(setData).catch(setError).finally(() => setLoading(false));
-  }, [type, status, offset]);
+  }, [type, status, offset, projectId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -57,7 +69,8 @@ export default function IncidentsPage() {
         </div>
 
         {loading ? <Loading /> : error ? <ErrorState error={error} onRetry={load} />
-          : !data?.items.length ? <EmptyState message="No incidents recorded" /> : (
+          : !projectId ? <EmptyState message="No project selected — pick a project on the Projects page to see its incidents" />
+          : !data?.items.length ? <EmptyState message="No incidents recorded for this project" /> : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>

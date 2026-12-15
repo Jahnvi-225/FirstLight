@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import Sidebar from "@/components/Sidebar";
 
 export const metadata: Metadata = {
   title: "FirstLight",
@@ -10,18 +9,16 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" data-theme="dark" suppressHydrationWarning>
-      <head>
+      <body>
+        {/* theme init must run before paint; kept in body (not head) so
+            browser-extension-injected head scripts can't cause hydration
+            mismatches */}
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var t=localStorage.getItem('opspilot-theme');if(t==='light')document.documentElement.dataset.theme='light'}catch(e){}`,
           }}
         />
-      </head>
-      <body>
-        <div className="flex min-h-screen">
-          <Sidebar />
-          <main className="flex-1 min-w-0 p-6 lg:p-8">{children}</main>
-        </div>
+        {children}
       </body>
     </html>
   );

@@ -16,7 +16,21 @@ from src.mcp_server.server import mcp
 
 
 def _make_connector() -> ShopPulseConnector:
+    from src.mcp_server.context import current_project
+
+    cfg = current_project()
     settings = get_settings()
+    if cfg is not None:
+        # Project-scoped: only ShopPulse-profile projects get these tools.
+        if cfg.profile != "shoppulse" or not cfg.app_health_url:
+            raise ShopPulseUnavailableError(
+                "ShopPulse tools are not configured for this project"
+            )
+        return ShopPulseConnector(
+            base_url=cfg.app_health_url,
+            demo_token=cfg.app_health_token,
+            timeout_seconds=settings.http_timeout_seconds,
+        )
     return ShopPulseConnector(
         base_url=settings.shoppulse_api_url,
         demo_token=settings.shoppulse_demo_token,

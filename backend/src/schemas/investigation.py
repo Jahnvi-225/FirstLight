@@ -6,16 +6,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+# "auto" lets the agent classify from evidence; the other values are
+# operator hints that bias hypothesis selection (still evidence-verified).
 IncidentType = Literal[
-    "api_failure",
-    "api_5xx",
-    "latency",
-    "db_issue",
-    "payment_failure",
-    "deployment_regression",
-    "container_failure",
-    "job_failure",
-    "unknown",
+    "auto", "api_failure", "api_5xx", "latency", "db_issue",
+    "payment_failure", "deployment_regression", "container_failure",
+    "job_failure", "unknown",
 ]
 
 Severity = Literal["low", "medium", "high", "critical"]
@@ -28,7 +24,7 @@ DEFAULT_WINDOW_MINUTES = 60
 class InvestigationRequest(BaseModel):
     """Incident payload submitted by an operator/client."""
 
-    incident_type: IncidentType = "unknown"
+    incident_type: IncidentType = "auto"
     incident_description: str = Field(min_length=3, max_length=2000)
     severity: Severity | None = None
     affected_services: list[str] = Field(default_factory=list, max_length=10)
@@ -37,6 +33,7 @@ class InvestigationRequest(BaseModel):
         ge=MIN_WINDOW_MINUTES,
         le=MAX_WINDOW_MINUTES,
     )
+    project_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("incident_description")
     @classmethod
@@ -88,6 +85,7 @@ class InvestigationStatusResponse(BaseModel):
 
     investigation_id: str
     status: str
+    project_id: str | None = None
     created_at: float | None = None
     started_at: float | None = None
     completed_at: float | None = None
@@ -120,6 +118,7 @@ class InvestigationListItem(BaseModel):
     severity: str
     status: str
     mode: str
+    project_id: str | None = None
     affected_services: list[str] = Field(default_factory=list)
     created_at: float
     duration_seconds: float | None = None
@@ -143,6 +142,7 @@ class InvestigationDetailResponse(BaseModel):
     severity: str
     status: str
     mode: str
+    project_id: str | None = None
     llm_provider: str | None = None
     affected_services: list[str] = Field(default_factory=list)
     started_at: float

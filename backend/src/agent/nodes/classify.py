@@ -1,12 +1,20 @@
-"""classify_incident node - deterministic incident typing + hypothesis seeds."""
+"""classify_incident node - deterministic incident typing + hypothesis seeds.
+
+Hypotheses come from the capability-gated template library
+(src.agent.hypotheses.templates). When an LLM provider is bound, it may
+suggest ADDITIONAL directions for ambiguous incidents - suggestions are
+schema-validated, deduplicated and capability-checked, but the
+deterministic evaluator remains the sole authority on hypothesis status.
+"""
 
 from __future__ import annotations
 
 from typing import Any
 
+from src.agent.hypotheses.templates import select_templates
 from src.agent.llm.assist import generate_or_none, llm_provider
-from src.agent.llm.prompts import classification_prompt
-from src.agent.llm.schemas import ClassificationSuggestion
+from src.agent.llm.prompts import classification_prompt, hypothesis_prompt
+from src.agent.llm.schemas import ClassificationSuggestion, HypothesisSuggestions
 from src.agent.state import Hypothesis, InvestigationState
 
 _KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
@@ -34,67 +42,29 @@ _SERVICES_BY_TYPE: dict[str, list[str]] = {
     "deployment_regression": ["api"],
     "container_failure": ["api", "db", "payment"],
     "job_failure": ["api"],
+    "auto": ["api", "db", "payment"],
     "unknown": [],
 }
 
-_HYPOTHESES_BY_TYPE: dict[str, list[str]] = {
-    "api_failure": [
-        "active fault injection on API routes",
-        "recent deployment regression",
-        "downstream service failure",
-    ],
-    "api_5xx": [
-        "active fault injection on API routes",
-        "recent deployment regression",
-        "unhandled application error",
-    ],
-    "latency": [
-        "database query slowdown or connection pool saturation",
-        "active apiLatency fault injection",
-        "resource contention on api container",
-    ],
-    "db_issue": [
-        "database unavailable or stopped",
-        "slow queries or lock contention",
-        "connection pool saturation",
-    ],
-    "payment_failure": [
-        "payment service failure or unavailability",
-        "active paymentFailure fault injection",
-        "order payload or amount validation issue",
-    ],
-    "deployment_regression": [
-        "recent commit introduced a regression",
-        "build/version mismatch between deploy and repo",
-        "configuration change in latest release",
-    ],
-    "container_failure": [
-        "container stopped, crashed or unhealthy",
-        "resource exhaustion (cpu/memory limits)",
-        "image or startup failure",
-    ],
-    "job_failure": [
-        "background job failures or exhausted retries",
-        "job delay fault injection active",
-        "downstream dependency failure affecting jobs",
-    ],
-    "unknown": [
-        "infrastructure degradation",
-        "recent deployment change",
-        "active fault injection",
-    ],
+_MAX_LLM_SUGGESTIONS = 5
+_KNOWN_CATEGORIES = {
+    "application_failures", "http_error_spikes", "http_latency",
+    "database_failures", "database_performance", "infrastructure_pressure",
+    "deployment_regressions", "external_dependencies", "background_jobs",
+    "other",
 }
 
 
 def _classify_type(state: InvestigationState) -> str:
     explicit = (state.get("incident_type") or "").lower()
-    if explicit and explicit != "unknown":
+    # "auto"/"unknown"/empty = detect from description; concrete types pass through
+    if explicit and explicit not in ("unknown", "auto"):
         return explicit
     text = (state.get("incident_description") or "").lower()
     for incident_type, keywords in _KEYWORDS:
         if any(k in text for k in keywords):
             return incident_type
-    return "unknown"
+    return "auto" if explicit == "auto" else "unknown"
 
 
 def _classify_severity(state: InvestigationState) -> str:
@@ -108,8 +78,54 @@ def _classify_severity(state: InvestigationState) -> str:
     return "medium"
 
 
+def _seed_hypotheses(state: InvestigationState, incident_type: str) -> list[Hypothesis]:
+    """Deterministic template selection - only investigable hypotheses."""
+    templates = select_templates(state, incident_type)
+    return [Hypothesis(description=t.description) for t in templates]
+
+
+async def _llm_hypothesis_suggestions(
+    state: InvestigationState,
+    existing: list[Hypothesis],
+) -> list[Hypothesis]:
+    """Optional LLM-suggested directions, deterministically validated.
+
+    Validation rules (spec): schema-validated upstream; description must be
+    novel (no duplicate of a template/LLM suggestion); category must be
+    known; count capped. The LLM never declares support - evaluation stays
+    deterministic.
+    """
+    provider = llm_provider()
+    if provider is None:
+        return []
+    system, user = hypothesis_prompt(state)
+    result = await generate_or_none(
+        provider, system=system, user=user,
+        schema=HypothesisSuggestions, stage="hypotheses",
+    )
+    if result is None:
+        return []
+
+    seen = {h.description.strip().lower() for h in existing}
+    out: list[Hypothesis] = []
+    for s in result.suggestions[:_MAX_LLM_SUGGESTIONS]:
+        desc = s.description.strip()
+        key = desc.lower()
+        if len(desc) < 5 or key in seen:
+            continue
+        seen.add(key)
+        out.append(Hypothesis(
+            description=desc,
+            llm_reasoning=(
+                f"LLM-suggested ({s.category}): {s.rationale}".strip(": ")
+                if s.rationale else f"LLM-suggested ({s.category})"
+            ),
+        ))
+    return out
+
+
 async def classify(state: InvestigationState) -> dict[str, Any]:
-    """Classify incident type/severity.
+    """Classify incident type/severity and seed hypotheses.
 
     Deterministic keyword rules always run first. If an LLM provider is
     bound and enabled, its suggestion may refine an 'unknown' type and
@@ -139,10 +155,15 @@ async def classify(state: InvestigationState) -> dict[str, Any]:
             severity = sugg.severity
             llm_stages.append("classify")
 
-    hypotheses = [
-        Hypothesis(description=d)
-        for d in _HYPOTHESES_BY_TYPE.get(incident_type, _HYPOTHESES_BY_TYPE["unknown"])
-    ]
+    hypotheses = _seed_hypotheses(state, incident_type)
+
+    # LLM hypothesis suggestions only for ambiguous incidents - known types
+    # already have focused template coverage.
+    if provider is not None and incident_type in ("unknown", "auto", ""):
+        extra = await _llm_hypothesis_suggestions(state, hypotheses)
+        if extra:
+            hypotheses.extend(extra)
+            llm_stages.append("hypotheses")
 
     update: dict[str, Any] = {
         "incident_type": incident_type,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -15,13 +15,20 @@ export default function InvestigationDetailPage({ params }: { params: Promise<{ 
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [openEvidence, setOpenEvidence] = useState<string | null>(null);
+  const hasData = useRef(false);
 
   useEffect(() => { params.then((p) => setId(p.id)); }, [params]);
 
   const load = useCallback(() => {
     if (!id) return;
-    setLoading(true); setError(null);
-    api.getInvestigation(id).then(setData).catch(setError).finally(() => setLoading(false));
+    setError(null);
+    // Full-page loader only until the first successful fetch; later
+    // refetches (poll completion, retry) update silently so the
+    // skeleton -> content swap is smooth, not loader -> shimmer -> loader.
+    if (!hasData.current) setLoading(true);
+    api.getInvestigation(id)
+      .then((d) => { hasData.current = true; setData(d); setLoading(false); })
+      .catch((e) => { setError(e); setLoading(false); });
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
@@ -62,7 +69,6 @@ export default function InvestigationDetailPage({ params }: { params: Promise<{ 
           <h1 className="font-mono text-lg">{data.id}</h1>
           <SeverityBadge severity={data.severity} />
           <StatusBadge status={data.status} />
-          <span className="text-xs text-gray-500">{data.mode}{data.llm_provider ? ` · ${data.llm_provider}` : ""}</span>
         </div>
         <p className="text-sm text-gray-300">{data.incident_description}</p>
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-gray-500">

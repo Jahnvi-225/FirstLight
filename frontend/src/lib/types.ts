@@ -1,13 +1,14 @@
 // Shared TypeScript types mirroring backend schemas.
 
 export type IncidentType =
-  | "api_failure" | "api_5xx" | "latency" | "db_issue" | "payment_failure"
-  | "deployment_regression" | "container_failure" | "job_failure" | "unknown";
+  | "auto" | "api_failure" | "api_5xx" | "latency" | "db_issue"
+  | "payment_failure" | "deployment_regression" | "container_failure"
+  | "job_failure" | "unknown";
 
 export type Severity = "low" | "medium" | "high" | "critical";
 
 const INCIDENT_TYPE_LABELS: Record<string, string> = {
-  api_failure: "API Failure",
+  auto: "Auto-detect",
   api_5xx: "API 5xx",
   latency: "Latency",
   db_issue: "DB Issue",
@@ -22,12 +23,41 @@ export function incidentTypeLabel(t: string): string {
   return INCIDENT_TYPE_LABELS[t] ?? t.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+export interface ProjectIntegration {
+  id: number;
+  integration_type: string;
+  endpoint_url: string;
+  auth_type: string;
+  connection_status: string;
+  last_tested_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  environment: string;
+  description: string;
+  profile: string;
+  context?: Record<string, unknown>;
+  created_at: number;
+  updated_at: number;
+  integrations: ProjectIntegration[];
+}
+
+export interface ProjectStatus {
+  project: { id: string; name: string; environment: string; profile: string };
+  integrations: { type: string; status: string; detail?: string; latency_ms?: number }[];
+}
+
 export interface InvestigationRequest {
   incident_type: IncidentType;
   incident_description: string;
   severity?: Severity;
   affected_services?: string[];
   investigation_window_minutes?: number;
+  project_id?: string | null;
 }
 
 export interface InvestigationAccepted {
@@ -81,6 +111,7 @@ export interface InvestigationListItem {
   severity: string;
   status: string;
   mode: string;
+  project_id: string | null;
   affected_services: string[];
   created_at: number;
   duration_seconds: number | null;
@@ -106,6 +137,12 @@ export interface InvestigationEvidenceItem {
   data: Record<string, unknown>;
   truncated: boolean;
   error: string | null;
+  evidence_type?: string;
+  capability?: string | null;
+  service?: string | null;
+  observation?: Record<string, unknown> | null;
+  collection_status?: string;
+  project_id?: string | null;
 }
 
 export interface InvestigationDetail {
@@ -115,6 +152,7 @@ export interface InvestigationDetail {
   severity: string;
   status: string;
   mode: string;
+  project_id: string | null;
   llm_provider: string | null;
   affected_services: string[];
   started_at: number;

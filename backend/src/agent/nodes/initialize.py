@@ -9,7 +9,7 @@ from typing import Any
 from src.agent.state import InvestigationState
 
 VALID_TYPES = {
-    "api_failure", "api_5xx", "latency", "db_issue", "payment_failure",
+    "auto", "api_failure", "api_5xx", "latency", "db_issue", "payment_failure",
     "deployment_regression", "container_failure", "job_failure", "unknown",
 }
 

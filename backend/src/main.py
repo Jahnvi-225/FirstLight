@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from src.api.routes import github, health, investigations, logs, metrics, shoppulse
+from src.api.routes import auth, github, health, investigations, logs, metrics, projects, shoppulse
 from src.config.settings import get_settings
 from src.jobs.worker import worker_loop
 from src.mcp_server.server import mcp
@@ -55,11 +55,13 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["content-type", "authorization"],
 )
 
 app.include_router(health.router)
+app.include_router(auth.router)
+app.include_router(projects.router)
 app.include_router(metrics.router)
 app.include_router(logs.router)
 app.include_router(shoppulse.router)
@@ -67,4 +69,11 @@ app.include_router(github.router)
 app.include_router(investigations.router)
 
 # MCP server over Streamable HTTP at /mcp (read-only tools only).
-app.mount("/mcp", mcp.streamable_http_app(streamable_http_path="/"))
+# ProjectContextMiddleware scopes tool calls to a project when the
+# X-OpsPilot-Context header carries a valid signed project token.
+from src.mcp_server.context import ProjectContextMiddleware
+
+app.mount(
+    "/mcp",
+    ProjectContextMiddleware(mcp.streamable_http_app(streamable_http_path="/")),
+)

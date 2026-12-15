@@ -24,6 +24,18 @@ class ClassificationSuggestion(BaseModel):
     reasoning: str = ""
 
 
+class HypothesisSuggestionItem(BaseModel):
+    """One LLM-proposed investigation direction. Validated before use -
+    the deterministic evaluator remains the sole authority on status."""
+    description: str = Field(min_length=5, max_length=300)
+    category: str = "other"
+    rationale: str = ""
+
+
+class HypothesisSuggestions(BaseModel):
+    suggestions: list[HypothesisSuggestionItem] = Field(default_factory=list, max_length=8)
+
+
 class HypothesisAssessment(BaseModel):
     hypothesis: str                       # must match a seeded hypothesis description
     verdict: Literal["supported", "refuted", "inconclusive"]

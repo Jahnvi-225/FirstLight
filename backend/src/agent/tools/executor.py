@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -29,6 +30,7 @@ ALLOWED_TOOLS: frozenset[str] = frozenset({
     "shoppulse_health",
     "shoppulse_build_info",
     "shoppulse_fault_catalog",
+    "app_health_check",
     "github_get_repository",
     "github_get_commits",
     "github_get_commit_details",
@@ -79,30 +81,40 @@ class McpExecutor:
         mcp_url: str = DEFAULT_MCP_URL,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         tool_budget: int = TOOL_BUDGET,
+        context_token: str | None = None,
     ) -> None:
         self._url = mcp_url
         self._timeout = timeout_seconds
         self._budget = tool_budget
+        self._context_token = context_token
         self._calls_made = 0
         self._cache: dict[str, Any] = {}
         self._audit: list[ToolCallRecord] = []
         self._available_tools: set[str] = set()
         self._http_ctx = None
         self._session: ClientSession | None = None
+        self._httpx_client: httpx2.AsyncClient | None = None
 
     @classmethod
-    def from_settings(cls) -> "McpExecutor":
+    def from_settings(cls, context_token: str | None = None) -> "McpExecutor":
         settings = get_settings()
         return cls(
             mcp_url=getattr(settings, "mcp_url", DEFAULT_MCP_URL),
             timeout_seconds=settings.http_timeout_seconds * 3,
+            context_token=context_token,
         )
 
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
     async def __aenter__(self) -> "McpExecutor":
-        self._http_ctx = streamable_http_client(self._url)
+        if self._context_token:
+            self._httpx_client = httpx2.AsyncClient(
+                headers={"X-OpsPilot-Context": self._context_token}
+            )
+        self._http_ctx = streamable_http_client(
+            self._url, http_client=self._httpx_client
+        )
         read, write = await self._http_ctx.__aenter__()
         self._session = ClientSession(read, write)
         await self._session.__aenter__()
@@ -129,8 +141,14 @@ class McpExecutor:
                 await self._http_ctx.__aexit__(None, None, None)
         except Exception:
             pass
+        try:
+            if self._httpx_client is not None:
+                await self._httpx_client.aclose()
+        except Exception:
+            pass
         self._session = None
         self._http_ctx = None
+        self._httpx_client = None
 
     # ------------------------------------------------------------------
     # Properties

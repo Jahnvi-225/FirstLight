@@ -20,6 +20,7 @@ from src.persistence.models import (
     InvestigationEvidence,
     InvestigationRecord,
     InvestigationReport,
+    Project,
 )
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,12 @@ def evidence_item_to_row(item: Any, investigation_id: str) -> InvestigationEvide
         data=data,
         truncated=bool(d.get("truncated")) or was_truncated,
         error=(d.get("error") or "")[:1000] or None,
+        evidence_type=d.get("evidence_type") or "other",
+        capability=d.get("capability"),
+        service=d.get("service"),
+        observation=d.get("observation"),
+        collection_status=d.get("collection_status") or "success",
+        project_id=d.get("project_id"),
     )
 
 
@@ -77,6 +84,7 @@ class InvestigationRepository:
         llm_provider: str | None = None,
         status: str = "queued",
         window_minutes: float | None = None,
+        project_id: str | None = None,
     ) -> InvestigationRecord:
         async with session_scope() as session:
             record = InvestigationRecord(
@@ -89,6 +97,7 @@ class InvestigationRepository:
                 llm_provider=llm_provider,
                 status=status,
                 window_minutes=window_minutes,
+                project_id=project_id,
             )
             session.add(record)
             await session.flush()
@@ -201,6 +210,7 @@ class InvestigationRepository:
             return {
                 "investigation_id": record.id,
                 "status": record.status,
+                "project_id": record.project_id,
                 "created_at": record.created_at,
                 "started_at": record.started_at,
                 "completed_at": record.completed_at,
@@ -319,6 +329,7 @@ class InvestigationRepository:
                 "severity": record.severity,
                 "status": record.status,
                 "mode": record.mode,
+                "project_id": record.project_id,
                 "llm_provider": record.llm_provider,
                 "affected_services": record.affected_services,
                 "started_at": record.started_at,
@@ -342,7 +353,11 @@ class InvestigationRepository:
         status: str | None = None,
         since: float | None = None,
         until: float | None = None,
+        project_id: str | None = None,
+        owner_user_id: int | None = None,
     ) -> dict[str, Any]:
+        """owner_user_id restricts results to investigations whose project
+        belongs to that user (project-less/legacy rows are excluded)."""
         async with session_scope() as session:
             stmt = select(InvestigationRecord)
             count_stmt = select(func.count()).select_from(InvestigationRecord)
@@ -351,6 +366,13 @@ class InvestigationRepository:
                 if val:
                     stmt = stmt.where(getattr(InvestigationRecord, col) == val)
                     count_stmt = count_stmt.where(getattr(InvestigationRecord, col) == val)
+            if project_id is not None:
+                stmt = stmt.where(InvestigationRecord.project_id == project_id)
+                count_stmt = count_stmt.where(InvestigationRecord.project_id == project_id)
+            if owner_user_id is not None:
+                owned = select(Project.id).where(Project.user_id == owner_user_id)
+                stmt = stmt.where(InvestigationRecord.project_id.in_(owned))
+                count_stmt = count_stmt.where(InvestigationRecord.project_id.in_(owned))
             if since is not None:
                 stmt = stmt.where(InvestigationRecord.created_at >= since)
                 count_stmt = count_stmt.where(InvestigationRecord.created_at >= since)
@@ -379,6 +401,7 @@ class InvestigationRepository:
                     "severity": r.severity,
                     "status": r.status,
                     "mode": r.mode,
+                    "project_id": r.project_id,
                     "affected_services": r.affected_services,
                     "created_at": r.created_at,
                     "duration_seconds": r.duration_seconds,
@@ -418,6 +441,12 @@ class InvestigationRepository:
             "data": e.data,
             "truncated": e.truncated,
             "error": e.error,
+            "evidence_type": e.evidence_type,
+            "capability": e.capability,
+            "service": e.service,
+            "observation": e.observation,
+            "collection_status": e.collection_status,
+            "project_id": e.project_id,
         }
 
 

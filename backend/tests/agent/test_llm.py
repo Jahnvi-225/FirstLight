@@ -138,7 +138,12 @@ async def run_graph_llm(payload, executor, llm):
 # ---------------------------------------------------------------------------
 # Provider / factory
 # ---------------------------------------------------------------------------
-def test_factory_disabled_by_default():
+def test_factory_disabled_by_default(monkeypatch):
+    """DisabledProvider when llm_enabled=false - independent of local .env."""
+    from src.agent.llm import factory
+    from src.config.settings import get_settings
+    settings = get_settings().model_copy(update={"llm_enabled": False})
+    monkeypatch.setattr(factory, "get_settings", lambda: settings)
     p = get_llm_provider()
     assert isinstance(p, DisabledProvider)
 

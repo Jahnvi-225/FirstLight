@@ -191,5 +191,5 @@ async def test_all_allowed_tools_are_read_only_names():
     banned = ("restart", "stop", "delete", "write", "deploy", "activate", "deactivate", "push", "create", "update", "execute", "shell", "docker")
     for name in ALLOWED_TOOLS:
         assert not any(b in name for b in banned), name
-    assert len(ALLOWED_TOOLS) == 11
+    assert len(ALLOWED_TOOLS) == 12
     assert TOOL_BUDGET == 40

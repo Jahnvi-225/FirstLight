@@ -18,10 +18,14 @@ _MAX_RANGE_SECONDS = 7 * 24 * 3600  # 7 days
 
 
 def _make_connector() -> PrometheusConnector:
+    from src.mcp_server.context import current_project
+
+    cfg = current_project()
     settings = get_settings()
     return PrometheusConnector(
-        base_url=settings.prometheus_url,
+        base_url=(cfg.prometheus_url if cfg else "") or settings.prometheus_url,
         timeout_seconds=settings.http_timeout_seconds,
+        token=(cfg.prometheus_token if cfg else "") or "",
     )
 
 

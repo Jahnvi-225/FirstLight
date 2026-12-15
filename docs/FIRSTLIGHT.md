@@ -1,223 +1,162 @@
-# FirstLight
+# FirstLight (OpsPilot) — Platform Documentation
 
-**FirstLight** is a multi-user, project-scoped DevOps observability and incident-investigation platform. It investigates applications — starting with the **ShopPulse** demo e-commerce stack in `Dummy_Project/` — through read-only integrations with Prometheus, Loki, application health endpoints, and GitHub. It never writes to, restarts, or modifies any observed system.
+FirstLight is a multi-tenant DevOps observability and **AI-assisted incident investigation** platform. It investigates external systems **read-only** — it never writes to, restarts, or modifies any observed system.
 
-ShopPulse is the *monitored target*; FirstLight is the *investigator*. They are separate systems.
+**ShopPulse is NOT FirstLight.** ShopPulse (`Dummy_Project/`) is the monitored demo e-commerce application. FirstLight investigates it (and any other project) through read-only integrations: Prometheus, Loki, an application health API, and GitHub.
 
 ---
 
-## Architecture
+## 1. Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│  Browser — Next.js 15 frontend (localhost:3002)                  │
-│  Landing/auth → project picker → dashboard (project-scoped)      │
-└──────────────┬──────────────────────────────────────────────────┘
-               │ REST + JWT
-┌──────────────▼──────────────────────────────────────────────────┐
-│  FastAPI backend (localhost:8000)                                │
-│                                                                  │
-│  ┌─ API ──────────────────────────────────────────────────────┐  │
-│  │ auth · projects · investigations · metrics · logs ·        │  │
-│  │ github · shoppulse · health                                 │  │
-│  └────────────────────────────────────────────────────────────┘  │
-│                                                                  │
-│  ┌─ Investigation engine (LangGraph) ─────────────────────────┐  │
-│  │ initialize → classify → plan → collect_{metrics,logs,       │  │
-│  │ app_health,deploy} → correlate → evaluate → (bounded        │  │
-│  │ refine ≤2) → root_cause → recommendations → finalize        │  │
-│  │                                                             │  │
-│  │ hypothesis templates (capability-gated) + optional LLM      │  │
-│  └────────────────────────────────────────────────────────────┘  │
-│                                                                  │
-│  ┌─ MCP server (read-only tools) ─────────────────────────────┐  │
-│  │ prometheus · loki · github · shoppulse · app_health         │  │
-│  │ per-project connectors via signed context token            │  │
-│  └────────────────────────────────────────────────────────────┘  │
-│                                                                  │
-│  ┌─ Persistence (PostgreSQL / Supabase) ──────────────────────┐  │
-│  │ users · projects · integrations (Fernet-encrypted creds)   │  │
-│  │ investigations · evidence · reports · async job queue      │  │
-│  └────────────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────────┘
-               │ read-only HTTP probes
-   ┌───────────┼────────────┬──────────────┐
-   ▼           ▼            ▼              ▼
- Prometheus  Loki      App health     GitHub API
- (:9090)    (:3100)    (:3000)        (api.github.com)
+┌────────────────────┐   JWT    ┌──────────────────────────────────────────┐
+│  Next.js frontend  │─────────▶│  FastAPI backend (:8000)                  │
+│  (localhost:3002)  │          │  ├── REST API  auth/projects/               │
+└────────────────────┘          │  │           investigations/connectors     │
+                               │  ├── MCP server /mcp/  (read-only tools)    │
+                               │  ├── LangGraph investigation engine         │
+                               │  └── async worker (embedded, job queue)     │
+                               │         │                                   │
+                               │         ▼ per-project connectors            │
+                               │   Prometheus · Loki · App health · GitHub   │
+                               └──────────────────────────────────────────┘
+                                        │
+                                        ▼
+                            Supabase Postgres (users, projects,
+                            integrations, investigations, reports,
+                            evidence — Alembic migrations)
 ```
 
-### Key directories
-
-| Path | Contents |
-|---|---|
-| `backend/src/api/routes/` | FastAPI routers (auth, projects, investigations, metrics, logs, github, shoppulse, health) |
-| `backend/src/agent/` | LangGraph workflow: `graph.py`, `state.py`, `runner.py`, `nodes/`, `tools/`, `hypotheses/`, `llm/` |
-| `backend/src/mcp_server/` | Read-only MCP tools + per-project connector resolution |
-| `backend/src/services/` | `project_config.py` (context resolver), `crypto.py` (Fernet), `auth.py` (JWT/bcrypt) |
-| `backend/src/persistence/` | SQLAlchemy models + repository + Alembic migrations |
-| `backend/src/jobs/` | Async investigation worker (DB-backed queue) |
-| `frontend/src/app/(app)/` | Authenticated pages: dashboard, projects, incidents, investigations, infrastructure, settings |
-| `frontend/src/app/(public)/` | Landing, login, register |
-| `Dummy_Project/` | ShopPulse — the monitored demo app (separate system) |
+**Monitored target (ShopPulse compose stack):** API (:3000) · mock payment (:4000) · Prometheus (:9090) · Loki (:3100) · Grafana (:3001) · cAdvisor · Alloy log shipper.
 
 ---
 
-## Core concepts
+## 2. Core concepts
 
-### Users & projects
+### Users & auth
 
-- Email/password auth (JWT access tokens, bcrypt hashing). Register → `/projects` picker.
-- **Projects** are the unit of isolation: each has an environment, description, `profile`, optional `context` JSON (architecture, metric mappings, log config, thresholds), and integrations.
-- **Integrations**: `prometheus`, `loki`, `app_health`, `github` — endpoint URL + auth type; credentials encrypted at rest (Fernet) and write-only via API.
-- Ownership enforced server-side: users can only see/run their own projects and investigations (404 otherwise).
-- Project switching happens **only** on the Projects page — no sidebar dropdown.
+- Email/password register + login → JWT bearer token (client-side storage).
+- `is_admin` flag (from `ADMIN_EMAILS`, default `jahnvi.mechlin11@gmail.com`) gates the **legacy env-global ShopPulse target**: `/api/v1/metrics`, `/logs`, `/shoppulse`, `/github` and project-less investigations. Everyone else must use project-scoped paths.
 
-### Investigation profiles
+### Projects (unit of isolation)
 
-| Profile | Meaning |
-|---|---|
-| `shoppulse` | Knows ShopPulse's `shoppulse_*` metric schema, fault catalog, app health endpoints. Enables fault-injection hypotheses. |
-| `generic` | Universal probes only (`up`, series count, log error scans, health ping, commits). Capability-driven queries activate when the project supplies metric mappings. |
+- A project = name + environment + up to 4 integrations: **Prometheus, Loki, App Health, GitHub**.
+- Credentials are **Fernet-encrypted at rest**, write-only via the API (never returned).
+- `PUT /integrations/{type}` auto-probes the saved config and stores real `connection_status`; `POST .../test` re-checks.
+- `POST /{id}/detect-metrics` reads the project's Prometheus catalog and auto-generates capability→PromQL mappings (the wizard's **Auto-detect** button).
+- `GET /{id}/metrics/query-range` serves project-scoped PromQL range queries for dashboard charts.
+- All project/investigation endpoints enforce ownership — cross-user access returns 404.
 
-Users never pick a profile in the UI — new projects default to `generic`; `shoppulse` is set via API/seed for the demo project.
+### Project profiles (backend-only)
 
-### Metric capability layer
+- `generic` — default for every user-created project. Universal probes (`up`, series count, Loki error scans, health ping, commits) + whatever capability mappings exist.
+- `shoppulse` — reserved for seeded/special projects; adds built-in ShopPulse mappings and ShopPulse-only tools (fault catalog, build info). **Not selectable in the UI.**
 
-Investigations reason about **capabilities**, not metric names:
+### Metric capabilities
 
-`http_request_rate` · `http_error_rate` · `http_request_latency` · `database_query_duration` · `database_connection_pressure` · `cpu_utilization` · `memory_utilization` · `network_activity` · `background_job_failures` · `background_job_duration` · `payment_request_rate` · `payment_failure_rate` · `payment_latency`
+The engine reasons in terms of 12 standard capabilities, each mapped to PromQL per project:
 
-- `queries.py` holds built-in ShopPulse mappings + per-project overrides from `project.context.metrics.mappings`.
-- Unmapped capability → empty result set (honestly absent — never treated as zero/healthy).
+`http_request_rate` `http_error_rate` `http_request_latency` `database_query_duration` `database_connection_pressure` `cpu_utilization` `memory_utilization` `network_activity` `background_job_failures` `background_job_duration` `payment_request_rate` `payment_failure_rate`
 
-### Hybrid hypothesis engine
+Mappings live in `projects.context.metrics.mappings`; explicit user mappings override detected ones. Unmapped capabilities are **omitted, never fake-zero**.
 
-- `src/agent/hypotheses/templates.py` — 27 deterministic templates across 9 categories (app failures, HTTP errors/latency, DB failures/performance, infra pressure, deployment regressions, external deps, background jobs, ShopPulse fault injection).
-- Templates are **capability-gated**: a hypothesis is only seeded if the project can actually test it (required sources + mapped capabilities).
-- Optional LLM suggestions for ambiguous incidents — schema-validated, deduplicated, capped; the deterministic evaluator remains the sole authority on hypothesis status (`open`/`supported`/`refuted`/`inconclusive`).
+### Investigation engine
 
-### Standard Evidence Model
+LangGraph pipeline (`src/agent/`):
 
-Every collected item carries: `id`, `source`, `tool`, `query` (exact args), `time_range`, `summary`, `data` (raw payload), plus normalized fields — `evidence_type` (metric/log/health/change/state), `capability`, `service`, `observation` (value/labels/status), `collection_status` (success/empty/error), `project_id`. Normalization happens at the collector boundary; empty results are never reported as healthy.
+`initialize → classify → plan → collect_{metrics,logs,app_health,deploy} → correlate → evaluate → root_cause → recommendations → finalize`
 
-### LLM assistance (optional)
+- Bounded loops: max 2 re-planning iterations, 40 tool calls, per-call timeouts, query cache.
+- **Hybrid hypotheses**: 27 deterministic templates gated by `required_sources`/`required_capabilities`; optional LLM suggestions (schema-validated, deduped, capped) that cannot declare support.
+- **Deterministic evaluation**: rule functions (`_signals_*`) score hypotheses — capability signals first, `shoppulse_*` names as fallback. LLM may narrate/promote only with valid evidence citations; deterministic confidence is authoritative.
+- **Standard evidence model**: every item carries `evidence_type`, `capability`, `observation`, `collection_status` (`success|empty|error`), `project_id`. Empty ≠ healthy.
+- `LLM_ENABLED=false` → fully deterministic engine (Gemini provider optional).
 
-`LLM_ENABLED=false` by default → `DisabledProvider`, fully deterministic operation. When enabled with `GEMINI_API_KEY`, Gemini assists at stages: `classify`, `hypotheses`, `evaluate`, `root_cause`, `recommendations` — always schema-validated, evidence-ID-cited, and unable to override deterministic verdicts.
-
----
-
-## Investigation pipeline
-
-```
-POST /api/v1/investigations {description, severity, project_id?, window}
-  → persisted as queued job (PostgreSQL queue)
-  → worker resolves project config → signed MCP context token
-  → LangGraph runs:
-      initialize → classify (deterministic keywords + optional LLM)
-      → plan (capability-driven tool selection)
-      → collect metrics / logs / app health / deploy changes (read-only MCP)
-      → correlate → evaluate hypotheses (deterministic scoring)
-      → bounded refinement (≤2 iterations, tool budget capped)
-      → root cause (abstains when evidence insufficient)
-      → recommendations → finalize report
-  → report + evidence persisted; UI polls until terminal
-```
-
-Budgets: `MAX_ITERATIONS=2`, `TOOL_BUDGET` cap, `MAX_EVIDENCE_ITEMS=200`.
+Reports persist to `investigation_reports` + `investigation_evidence` with full citation auditability.
 
 ---
 
-## API overview
+## 3. API overview (`/api/v1`)
 
-| Endpoint | Purpose |
-|---|---|
-| `POST /api/v1/auth/register` · `/login` | JWT auth |
-| `GET/POST /api/v1/projects` · `GET/PUT/DELETE /{id}` | Project CRUD (owner-scoped) |
-| `PUT /api/v1/projects/{id}/integrations/{type}` | Save integration (auto-probes, encrypted creds) |
-| `POST .../integrations/{type}/test` | Re-test connection |
-| `GET /api/v1/projects/{id}/status` | Live probe of all integrations |
-| `POST /api/v1/investigations` | Queue investigation (202) |
-| `GET /api/v1/investigations[?project_id=]` · `/{id}` · `/{id}/status` | List/detail/lightweight poll |
-| `GET /api/v1/metrics/*`, `/api/v1/logs/*` | Legacy env-global ShopPulse dashboards |
-| `GET /health` | Liveness |
+| Group | Routes | Access |
+|---|---|---|
+| Auth | `register`, `login`, `me` | public / user |
+| Projects | CRUD, `integrations/{type}` PUT/test, `detect-metrics`, `metrics/query-range`, `status` | owner |
+| Investigations | create (202 queued), list, detail, status | owner / admin for project-less |
+| Metrics/Logs/ShopPulse/GitHub | legacy env-global connector routes | **admin only** |
+| MCP | `/mcp/` Streamable HTTP — read-only tool surface | context-scoped |
 
-MCP endpoint: `POST /mcp/` — streamable-HTTP, read-only allowlist (12 tools), requires `X-OpsPilot-Context` signed token for project scoping.
+Error envelope: `{"error": {"code", "message"}}`.
 
 ---
 
-## Frontend pages
+## 4. Frontend pages
 
 | Route | Purpose |
 |---|---|
-| `/` | Public landing (light/dark theme) |
-| `/login` `/register` | Auth → redirect to `/projects` |
-| `/projects` | Project picker: select / add / delete (sole switching surface) |
-| `/projects/new` | 2-step wizard: details → integrations (no profile picker) |
-| `/dashboard` | Overview stats + recent investigations (project-filtered) |
-| `/infrastructure` | Live Prometheus charts, container metrics |
-| `/incidents` | Investigation list (project-scoped) |
-| `/investigations/new` | New investigation — project shown as locked context |
-| `/investigations/[id]` | Report: root cause, confidence, evidence citations, timeline, recommendations; shimmer skeleton while running |
-| `/settings` | Account/theme |
+| `/`, `/login`, `/register` | Landing + JWT auth |
+| `/dashboard` | Overview — engine health, project integrations, metric charts (classic 4 when the project's Prometheus exposes ShopPulse metrics, else per-capability charts), recent investigations |
+| `/projects`, `/projects/new` | Project CRUD + integration wizard (auto-detect, test connection) |
+| `/incidents` | Project-scoped investigation list |
+| `/investigations/new` | Incident form — type, description, severity, window; locked to selected project |
+| `/investigations/[id]` | Full report — root cause, confidence, symptoms, citations, timeline, evidence |
+| `/infrastructure` | Selected project's integration statuses |
+| `/settings` | Project summary + connection info + safety model |
+
+Light/dark theme; all pages show explicit empty states when no project is selected.
 
 ---
 
-## Configuration
+## 5. Configuration
 
-`backend/.env` (see `.env.example`):
+**Backend** (`backend/.env`, see `.env.example`): `DATABASE_URL` (Supabase — the only DB), `JWT_SECRET`, `ENCRYPTION_KEY`, `ADMIN_EMAILS`, `FRONTEND_ORIGINS`, optional `LLM_ENABLED`/`GEMINI_API_KEY`, legacy `PROMETHEUS_URL`/`LOKI_URL`/`SHOPPULSE_*`/`GITHUB_*`.
 
-| Key | Purpose |
-|---|---|
-| `DATABASE_URL` | PostgreSQL/Supabase |
-| `JWT_SECRET` | Token signing |
-| `CREDENTIALS_ENCRYPTION_KEY` | Fernet key for integration secrets |
-| `LLM_ENABLED` / `GEMINI_API_KEY` / `GEMINI_MODEL` | Optional LLM assistance |
-| `PROMETHEUS_URL` / `LOKI_URL` / `SHOPPULSE_API_URL` / `GITHUB_*` | Legacy env-global default target (no `project_id`) |
+**Frontend** (`frontend/.env.local`): `NEXT_PUBLIC_API_URL` — **build-time** baked.
 
-Frontend: `NEXT_PUBLIC_API_URL` (baked at build time).
+**ShopPulse** (`Dummy_Project/.env`): `DATABASE_URL` (its own Supabase project), `AUTH_SECRET`, `DEMO_ADMIN_TOKEN`, `PAYMENT_SERVICE_URL` (`http://payment:4000` inside compose — never `localhost` in containers).
 
 ---
 
-## Running locally
+## 6. Run locally
 
 ```powershell
-# Backend
-cd backend
-.\.venv\Scripts\python -m alembic upgrade head
+# ShopPulse stack (Docker)
+cd Dummy_Project; docker compose up -d
+
+# FirstLight backend
+cd backend; .\.venv\Scripts\python -m alembic upgrade head
 .\.venv\Scripts\python -m uvicorn src.main:app --port 8000
 
-# Frontend
-cd frontend
-npm install
-npm run dev            # http://localhost:3002
-
-# ShopPulse demo stack
-cd Dummy_Project
-docker compose up -d
+# FirstLight frontend
+cd frontend; npm run dev    # :3002
 ```
 
-## Testing
+Ports: backend 8000 · frontend 3002 · ShopPulse API 3000 · payment 4000 · Prometheus 9090 · Loki 3100 · Grafana 3001 · cAdvisor 8085.
 
-```powershell
-cd backend
-.\.venv\Scripts\python -m pytest          # 284 tests
-cd ../frontend
-npx tsc --noEmit
-```
+Tests: `cd backend; pytest` (~296 tests, all HTTP mocked).
 
 ---
 
-## Security model
+## 7. Deployment (one VPS)
 
-- Read-only integrations only; MCP tool allowlist enforced.
-- Credentials: write-only API fields, Fernet-encrypted at rest, never in responses/logs.
-- Per-user project isolation server-side; signed context tokens scope MCP connectors per investigation.
-- LLM output is schema-validated and evidence-citation-filtered; cannot invent evidence or override deterministic scoring.
-- Tailscale Funnel exposure of Prometheus/Loki is **demo-only** — endpoints are unauthenticated and publicly reachable.
+Root `docker-compose.prod.yml` runs everything: ShopPulse api+payment, Prometheus/Grafana/Loki/Alloy/cAdvisor, FirstLight backend (migrations on start) + frontend. Only frontend (:3002) and backend (:8000) are public; Prometheus/Loki stay internal. Secrets live in the server `.env` — never in GitHub. CI: `.github/workflows/deploy.yml` (SSH deploy on push to main; secrets `VPS_HOST/USER/SSH_KEY/PORT`). Full runbook: `deploy/VPS-SETUP.md`.
 
-## Known limitations
+---
 
-- Dashboard metric charts remain env-global/ShopPulse-specific (project-scoped metrics proxy is future work).
-- `evaluate.py` scoring rules still contain ShopPulse metric-name checks (capability-based evaluation is Improvement 5).
-- LLM hypothesis suggestions require `LLM_ENABLED=true` + valid Gemini key.
+## 8. Security model
+
+- Read-only integrations only — no write/remediation tools exist anywhere.
+- Per-project connector scoping via signed context JWT; MCP middleware resolves connectors from context, not globals.
+- Admin gating for the legacy global target; ownership enforced on every project/investigation path.
+- Evidence treated as untrusted data — never becomes tool arguments (prompt-injection defense).
+- Deterministic confidence is authoritative; LLM output is advisory and citation-validated.
+- `NODE_ENV=production` disables ShopPulse fault endpoints; demo deployments keep faults enabled deliberately.
+
+---
+
+## 9. Known limitations
+
+- Legacy global dashboard charts exist only for the admin ShopPulse target; other projects get project-scoped classic/capability charts instead.
+- Evaluation scoring is Prometheus-centric — Loki/GitHub evidence is collected and cited but weighted lightly.
+- LLM mode requires `GEMINI_API_KEY`; deterministic mode is the default and fully functional.
+- `docs/agent_architecture.md` has the deep engine reference; `backend/docs/investigation_evaluation.md` has the eval framework + results.

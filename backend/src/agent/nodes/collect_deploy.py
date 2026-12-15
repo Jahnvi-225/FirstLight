@@ -57,6 +57,10 @@ async def collect_deployment_changes(
                         query=json.dumps({"sha": latest_sha}, sort_keys=True),
                         time_range=state.get("investigation_window"),
                         summary=f"commit {str(latest_sha)[:8]} detail",
+                        evidence_type="change",
+                        observation={"sha": raw.get("sha")},
+                        collection_status="success" if raw.get("sha") else "empty",
+                        project_id=state.get("project_id"),
                         data={
                             "sha": raw.get("sha"),
                             "message": commit.get("message"),
