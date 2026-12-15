@@ -107,7 +107,6 @@ jobs:
           Write-Host ".env written ($($lines.Count) lines)"
 
       - name: Docker Hub login
-        if: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
