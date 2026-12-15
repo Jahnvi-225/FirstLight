@@ -1,0 +1,97 @@
+name: Deploy
+
+# Self-hosted runner deploy: the runner IS the VPS - no SSH needed.
+# Runner must be installed on the docker host (see deploy/VPS-SETUP.md §4)
+# with docker access for the runner user, and the repo checked out at
+# /opt/firstlight (the runner working dir).
+#
+# All environment values come from GitHub Actions secrets - nothing is
+# hardcoded and no .env is committed.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & deploy (docker compose)
+    runs-on: self-hosted
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Write .env from GitHub secrets
+        env:
+          PUBLIC_BACKEND_URL: ${{ secrets.PUBLIC_BACKEND_URL }}
+          FRONTEND_ORIGINS: ${{ secrets.FRONTEND_ORIGINS }}
+          OPILOT_DATABASE_URL: ${{ secrets.OPILOT_DATABASE_URL }}
+          OPILOT_SUPABASE_URL: ${{ secrets.OPILOT_SUPABASE_URL }}
+          OPILOT_SUPABASE_CONNECTION_STRING: ${{ secrets.OPILOT_SUPABASE_CONNECTION_STRING }}
+          OPILOT_JWT_SECRET: ${{ secrets.OPILOT_JWT_SECRET }}
+          OPILOT_ENCRYPTION_KEY: ${{ secrets.OPILOT_ENCRYPTION_KEY }}
+          OPILOT_ADMIN_EMAILS: ${{ secrets.OPILOT_ADMIN_EMAILS }}
+          GITHUB_REPO_OWNER: ${{ secrets.REPO_OWNER }}
+          GITHUB_REPO_NAME: ${{ secrets.REPO_NAME }}
+          GITHUB_BRANCH: ${{ secrets.REPO_BRANCH }}
+          GITHUB_TOKEN: ${{ secrets.REPO_TOKEN }}
+          LLM_ENABLED: ${{ secrets.LLM_ENABLED }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+          LLM_TIMEOUT_SECONDS: ${{ secrets.LLM_TIMEOUT_SECONDS }}
+          HTTP_TIMEOUT_SECONDS: ${{ secrets.HTTP_TIMEOUT_SECONDS }}
+          EVIDENCE_PAYLOAD_MAX_BYTES: ${{ secrets.EVIDENCE_PAYLOAD_MAX_BYTES }}
+        run: |
+          set -euo pipefail
+          # Fail fast if a required secret is missing
+          for v in PUBLIC_BACKEND_URL FRONTEND_ORIGINS OPILOT_DATABASE_URL \
+                   OPILOT_JWT_SECRET OPILOT_ENCRYPTION_KEY OPILOT_ADMIN_EMAILS \
+                   GITHUB_REPO_OWNER GITHUB_REPO_NAME GITHUB_TOKEN; do
+            if [ -z "${!v}" ]; then echo "::error::Missing secret/env: $v"; exit 1; fi
+          done
+          umask 077
+          cat > .env <<EOF
+          PUBLIC_BACKEND_URL=${PUBLIC_BACKEND_URL}
+          FRONTEND_ORIGINS=${FRONTEND_ORIGINS}
+          OPILOT_DATABASE_URL=${OPILOT_DATABASE_URL}
+          OPILOT_SUPABASE_URL=${OPILOT_SUPABASE_URL}
+          OPILOT_SUPABASE_CONNECTION_STRING=${OPILOT_SUPABASE_CONNECTION_STRING}
+          OPILOT_JWT_SECRET=${OPILOT_JWT_SECRET}
+          OPILOT_ENCRYPTION_KEY=${OPILOT_ENCRYPTION_KEY}
+          OPILOT_ADMIN_EMAILS=${OPILOT_ADMIN_EMAILS}
+          GITHUB_REPO_OWNER=${GITHUB_REPO_OWNER}
+          GITHUB_REPO_NAME=${GITHUB_REPO_NAME}
+          GITHUB_BRANCH=${GITHUB_BRANCH:-main}
+          GITHUB_TOKEN=${GITHUB_TOKEN}
+          LLM_ENABLED=${LLM_ENABLED:-false}
+          GEMINI_API_KEY=${GEMINI_API_KEY:-}
+          GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.0-flash}
+          LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-30}
+          HTTP_TIMEOUT_SECONDS=${HTTP_TIMEOUT_SECONDS:-10}
+          EVIDENCE_PAYLOAD_MAX_BYTES=${EVIDENCE_PAYLOAD_MAX_BYTES:-51200}
+          EOF
+          echo ".env written ($(wc -l < .env) lines)"
+
+      - name: Build & start stack
+        run: |
+          docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health >/dev/null 2>&1; then
+              echo "backend healthy"; exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::backend did not become healthy"; docker compose -f docker-compose.prod.yml logs --tail=100 opilot-backend; exit 1
+
+      - name: Prune dangling images
+        if: always()
+        run: docker image prune -f

@@ -50,7 +50,7 @@ services:
       retries: 5
       start_period: 40s
     ports:
-      - "8000:8000"
+      - "58130:8000"
     networks: [firstlight]
 
   opilot-frontend:
@@ -64,7 +64,7 @@ services:
     environment:
       NODE_ENV: production
     ports:
-      - "3002:3002"
+      - "59769:3002"
     depends_on:
       opilot-backend:
         condition: service_healthy
