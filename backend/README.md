@@ -2,7 +2,7 @@
 
 FastAPI backend for **FirstLight** — an agentic DevOps incident-investigation platform. It observes external systems **read-only** through their HTTP APIs (Prometheus, Loki, app health, GitHub) and runs a LangGraph investigation engine that collects evidence, tests hypotheses, and produces cited root-cause reports.
 
-The monitored demo target is **ShopPulse** (`../Dummy_Project`), but the engine is project-agnostic: each project supplies its own integration endpoints and metric mappings.
+Monitored systems are **external projects** — each supplies its own Prometheus/Loki/app-health/GitHub endpoints and metric mappings. (ShopPulse, used for development, lives in a separate repo.)
 
 ## Tech stack
 

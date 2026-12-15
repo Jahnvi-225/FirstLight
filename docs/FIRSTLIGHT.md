@@ -2,7 +2,7 @@
 
 FirstLight is a multi-tenant DevOps observability and **AI-assisted incident investigation** platform. It investigates external systems **read-only** — it never writes to, restarts, or modifies any observed system.
 
-**ShopPulse is NOT FirstLight.** ShopPulse (`Dummy_Project/`) is the monitored demo e-commerce application. FirstLight investigates it (and any other project) through read-only integrations: Prometheus, Loki, an application health API, and GitHub.
+Monitored applications are **external projects** — each project in FirstLight supplies its own Prometheus, Loki, app-health, and GitHub endpoints. (ShopPulse, the demo e-commerce app used for development, lives in a separate repository.)
 
 ---
 
@@ -27,7 +27,7 @@ FirstLight is a multi-tenant DevOps observability and **AI-assisted incident inv
                             evidence — Alembic migrations)
 ```
 
-**Monitored target (ShopPulse compose stack):** API (:3000) · mock payment (:4000) · Prometheus (:9090) · Loki (:3100) · Grafana (:3001) · cAdvisor · Alloy log shipper.
+**Monitored targets are external** — Prometheus, Loki, app health APIs, GitHub repos wherever they run. FirstLight reaches them via each project's configured URLs (public, Tailscale, VPN — whatever the network allows).
 
 ---
 
@@ -113,16 +113,13 @@ Light/dark theme; all pages show explicit empty states when no project is select
 
 **Frontend** (`frontend/.env.local`): `NEXT_PUBLIC_API_URL` — **build-time** baked.
 
-**ShopPulse** (`Dummy_Project/.env`): `DATABASE_URL` (its own Supabase project), `AUTH_SECRET`, `DEMO_ADMIN_TOKEN`, `PAYMENT_SERVICE_URL` (`http://payment:4000` inside compose — never `localhost` in containers).
+**ShopPulse `.env`** (in its own repo): `DATABASE_URL` (Supabase), `AUTH_SECRET`, `DEMO_ADMIN_TOKEN`, `PAYMENT_SERVICE_URL` (`http://payment:4000` inside its compose — never `localhost` in containers).
 
 ---
 
 ## 6. Run locally
 
 ```powershell
-# ShopPulse stack (Docker)
-cd Dummy_Project; docker compose up -d
-
 # FirstLight backend
 cd backend; .\.venv\Scripts\python -m alembic upgrade head
 .\.venv\Scripts\python -m uvicorn src.main:app --port 8000
@@ -131,7 +128,7 @@ cd backend; .\.venv\Scripts\python -m alembic upgrade head
 cd frontend; npm run dev    # :3002
 ```
 
-Ports: backend 8000 · frontend 3002 · ShopPulse API 3000 · payment 4000 · Prometheus 9090 · Loki 3100 · Grafana 3001 · cAdvisor 8085.
+Ports: backend 8000 · frontend 3002. Monitored systems run wherever they run — point a project's integrations at them.
 
 Tests: `cd backend; pytest` (~296 tests, all HTTP mocked).
 
@@ -139,7 +136,7 @@ Tests: `cd backend; pytest` (~296 tests, all HTTP mocked).
 
 ## 7. Deployment (one VPS)
 
-Root `docker-compose.prod.yml` runs everything: ShopPulse api+payment, Prometheus/Grafana/Loki/Alloy/cAdvisor, FirstLight backend (migrations on start) + frontend. Only frontend (:3002) and backend (:8000) are public; Prometheus/Loki stay internal. Secrets live in the server `.env` — never in GitHub. CI: `.github/workflows/deploy.yml` (SSH deploy on push to main; secrets `VPS_HOST/USER/SSH_KEY/PORT`). Full runbook: `deploy/VPS-SETUP.md`.
+Root `docker-compose.prod.yml` runs **FirstLight only**: backend (migrations on start, embedded worker) + frontend. Only frontend (:3002) and backend (:8000) are public. Monitored systems stay external — configured per project. Secrets live in the server `.env` — never in GitHub (no CI deploy workflow; manual `git pull && compose up -d --build`). Runbook: `deploy/VPS-SETUP.md`.
 
 ---
 

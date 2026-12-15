@@ -1,8 +1,10 @@
 """Deterministic query templates for evidence collection.
 
 All PromQL/LogQL strings use ONLY metric names, labels and log formats that
-actually exist in ShopPulse (see Dummy_Project/src/monitoring/metrics.ts and
-the Alloy/Loki pipeline). Nothing here writes or mutates anything.
+actually exist in the monitored ShopPulse demo app (metrics.ts + Alloy/Loki
+pipeline in its repo). Capability-driven queries resolve per-project via
+context.metrics.mappings - these templates cover universal probes and the
+ShopPulse profile. Nothing here writes or mutates anything.
 """
 
 from __future__ import annotations
