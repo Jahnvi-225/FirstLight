@@ -22,9 +22,6 @@ export default function InvestigationDetailPage({ params }: { params: Promise<{ 
   const load = useCallback(() => {
     if (!id) return;
     setError(null);
-    // Full-page loader only until the first successful fetch; later
-    // refetches (poll completion, retry) update silently so the
-    // skeleton -> content swap is smooth, not loader -> shimmer -> loader.
     if (!hasData.current) setLoading(true);
     api.getInvestigation(id)
       .then((d) => { hasData.current = true; setData(d); setLoading(false); })
