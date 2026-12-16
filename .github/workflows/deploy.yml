@@ -1,9 +1,8 @@
 name: Deploy
 
-# Self-hosted runner deploy: the runner IS the VPS - no SSH needed.
-# Runner must be installed on the docker host (see deploy/VPS-SETUP.md §4)
-# with docker access for the runner user, and the repo checked out at
-# /opt/firstlight (the runner working dir).
+# Self-hosted runner deploy (Windows PowerShell): the runner IS the host - no SSH needed.
+# Runner must be installed on the Windows Docker host with Docker Desktop / Docker Engine
+# accessible to the runner service user.
 #
 # All environment values come from GitHub Actions secrets - nothing is
 # hardcoded and no .env is committed.
@@ -22,6 +21,9 @@ jobs:
     name: Build & deploy (docker compose)
     runs-on: self-hosted
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
 
     steps:
       - name: Checkout
@@ -47,50 +49,143 @@ jobs:
           LLM_TIMEOUT_SECONDS: ${{ secrets.LLM_TIMEOUT_SECONDS }}
           HTTP_TIMEOUT_SECONDS: ${{ secrets.HTTP_TIMEOUT_SECONDS }}
           EVIDENCE_PAYLOAD_MAX_BYTES: ${{ secrets.EVIDENCE_PAYLOAD_MAX_BYTES }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          set -euo pipefail
-          # Fail fast if a required secret is missing
-          for v in PUBLIC_BACKEND_URL FRONTEND_ORIGINS OPILOT_DATABASE_URL \
-                   OPILOT_JWT_SECRET OPILOT_ENCRYPTION_KEY OPILOT_ADMIN_EMAILS \
-                   GITHUB_REPO_OWNER GITHUB_REPO_NAME GITHUB_TOKEN; do
-            if [ -z "${!v}" ]; then echo "::error::Missing secret/env: $v"; exit 1; fi
-          done
-          umask 077
-          cat > .env <<EOF
-          PUBLIC_BACKEND_URL=${PUBLIC_BACKEND_URL}
-          FRONTEND_ORIGINS=${FRONTEND_ORIGINS}
-          OPILOT_DATABASE_URL=${OPILOT_DATABASE_URL}
-          OPILOT_SUPABASE_URL=${OPILOT_SUPABASE_URL}
-          OPILOT_SUPABASE_CONNECTION_STRING=${OPILOT_SUPABASE_CONNECTION_STRING}
-          OPILOT_JWT_SECRET=${OPILOT_JWT_SECRET}
-          OPILOT_ENCRYPTION_KEY=${OPILOT_ENCRYPTION_KEY}
-          OPILOT_ADMIN_EMAILS=${OPILOT_ADMIN_EMAILS}
-          GITHUB_REPO_OWNER=${GITHUB_REPO_OWNER}
-          GITHUB_REPO_NAME=${GITHUB_REPO_NAME}
-          GITHUB_BRANCH=${GITHUB_BRANCH:-main}
-          GITHUB_TOKEN=${GITHUB_TOKEN}
-          LLM_ENABLED=${LLM_ENABLED:-false}
-          GEMINI_API_KEY=${GEMINI_API_KEY:-}
-          GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.0-flash}
-          LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-30}
-          HTTP_TIMEOUT_SECONDS=${HTTP_TIMEOUT_SECONDS:-10}
-          EVIDENCE_PAYLOAD_MAX_BYTES=${EVIDENCE_PAYLOAD_MAX_BYTES:-51200}
-          EOF
-          echo ".env written ($(wc -l < .env) lines)"
+          $ErrorActionPreference = 'Stop'
+
+          $required = @(
+            'PUBLIC_BACKEND_URL',
+            'FRONTEND_ORIGINS',
+            'OPILOT_DATABASE_URL',
+            'OPILOT_JWT_SECRET',
+            'OPILOT_ENCRYPTION_KEY',
+            'OPILOT_ADMIN_EMAILS',
+            'GITHUB_REPO_OWNER',
+            'GITHUB_REPO_NAME',
+            'GITHUB_TOKEN'
+          )
+
+          foreach ($name in $required) {
+            $val = [Environment]::GetEnvironmentVariable($name)
+            if ([string]::IsNullOrWhiteSpace($val)) {
+              Write-Host "::error::Missing secret/env: $name"
+              exit 1
+            }
+          }
+
+          function Get-EnvOrDefault([string]$Name, [string]$Default) {
+            $val = [Environment]::GetEnvironmentVariable($Name)
+            if ([string]::IsNullOrWhiteSpace($val)) { return $Default }
+            return $val
+          }
+
+          $lines = @(
+            "PUBLIC_BACKEND_URL=$($env:PUBLIC_BACKEND_URL)"
+            "FRONTEND_ORIGINS=$($env:FRONTEND_ORIGINS)"
+            "OPILOT_DATABASE_URL=$($env:OPILOT_DATABASE_URL)"
+            "OPILOT_SUPABASE_URL=$(Get-EnvOrDefault 'OPILOT_SUPABASE_URL' '')"
+            "OPILOT_SUPABASE_CONNECTION_STRING=$(Get-EnvOrDefault 'OPILOT_SUPABASE_CONNECTION_STRING' '')"
+            "OPILOT_JWT_SECRET=$($env:OPILOT_JWT_SECRET)"
+            "OPILOT_ENCRYPTION_KEY=$($env:OPILOT_ENCRYPTION_KEY)"
+            "OPILOT_ADMIN_EMAILS=$($env:OPILOT_ADMIN_EMAILS)"
+            "GITHUB_REPO_OWNER=$($env:GITHUB_REPO_OWNER)"
+            "GITHUB_REPO_NAME=$($env:GITHUB_REPO_NAME)"
+            "GITHUB_BRANCH=$(Get-EnvOrDefault 'GITHUB_BRANCH' 'main')"
+            "GITHUB_TOKEN=$($env:GITHUB_TOKEN)"
+            "LLM_ENABLED=$(Get-EnvOrDefault 'LLM_ENABLED' 'false')"
+            "GEMINI_API_KEY=$(Get-EnvOrDefault 'GEMINI_API_KEY' '')"
+            "GEMINI_MODEL=$(Get-EnvOrDefault 'GEMINI_MODEL' 'gemini-2.0-flash')"
+            "LLM_TIMEOUT_SECONDS=$(Get-EnvOrDefault 'LLM_TIMEOUT_SECONDS' '30')"
+            "HTTP_TIMEOUT_SECONDS=$(Get-EnvOrDefault 'HTTP_TIMEOUT_SECONDS' '10')"
+            "EVIDENCE_PAYLOAD_MAX_BYTES=$(Get-EnvOrDefault 'EVIDENCE_PAYLOAD_MAX_BYTES' '51200')"
+            "DOCKERHUB_USERNAME=$((Get-EnvOrDefault 'DOCKERHUB_USERNAME' 'firstlight').Trim())"
+          )
+
+          $envPath = Join-Path (Get-Location) ".env"
+          $content = ($lines -join "`n") + "`n"
+          [System.IO.File]::WriteAllText($envPath, $content, [System.Text.UTF8Encoding]::new($false))
+          Write-Host ".env written ($($lines.Count) lines)"
+
+      - name: Docker Hub login
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build & start stack
         run: |
+          $ErrorActionPreference = 'Stop'
           docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Tag & push images to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not [string]::IsNullOrWhiteSpace($env:DOCKERHUB_USERNAME) -and -not [string]::IsNullOrWhiteSpace($env:DOCKERHUB_TOKEN)) {
+            $user = $env:DOCKERHUB_USERNAME.Trim()
+            $sha = $env:IMAGE_TAG.Substring(0, 7)
+
+            docker tag "$user/firstlight-backend:latest" "$user/firstlight-backend:$sha"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            docker tag "$user/firstlight-frontend:latest" "$user/firstlight-frontend:$sha"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            docker push "$user/firstlight-backend:latest"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            docker push "$user/firstlight-backend:$sha"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            docker push "$user/firstlight-frontend:latest"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            docker push "$user/firstlight-frontend:$sha"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "DOCKERHUB_USERNAME/DOCKERHUB_TOKEN not set; skipping image push."
+          }
 
       - name: Health check
         run: |
-          for i in $(seq 1 30); do
-            if curl -fsS http://localhost:8000/health >/dev/null 2>&1; then
-              echo "backend healthy"; exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::backend did not become healthy"; docker compose -f docker-compose.prod.yml logs --tail=100 opilot-backend; exit 1
+          $ErrorActionPreference = 'Stop'
+          $beHealthy = $false
+          for ($i = 1; $i -le 30; $i++) {
+            try {
+              $resp = Invoke-WebRequest -Uri "http://localhost:58130/health" -UseBasicParsing -TimeoutSec 5
+              if ($resp.StatusCode -eq 200) {
+                Write-Host "backend healthy on port 58130"
+                $beHealthy = $true
+                break
+              }
+            } catch {
+              Start-Sleep -Seconds 5
+            }
+          }
+          if (-not $beHealthy) {
+            Write-Host "::error::backend did not become healthy on port 58130"
+            docker compose -f docker-compose.prod.yml logs --tail=100 opilot-backend
+            exit 1
+          }
+
+          $feHealthy = $false
+          for ($i = 1; $i -le 12; $i++) {
+            try {
+              $feResp = Invoke-WebRequest -Uri "http://localhost:59769" -UseBasicParsing -TimeoutSec 5
+              if ($feResp.StatusCode -ge 200 -and $feResp.StatusCode -lt 400) {
+                Write-Host "frontend healthy on port 59769"
+                $feHealthy = $true
+                break
+              }
+            } catch {
+              Start-Sleep -Seconds 5
+            }
+          }
+          if (-not $feHealthy) {
+            Write-Host "::error::frontend did not respond on port 59769"
+            docker compose -f docker-compose.prod.yml logs --tail=100 opilot-frontend
+            exit 1
+          }
 
       - name: Prune dangling images
         if: always()

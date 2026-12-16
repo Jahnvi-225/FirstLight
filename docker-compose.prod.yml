@@ -15,6 +15,7 @@ services:
   # ================= FirstLight backend =================
   opilot-backend:
     build: ./backend
+    image: ${DOCKERHUB_USERNAME:-firstlight}/firstlight-backend:latest
     container_name: opilot-backend
     restart: unless-stopped
     environment:
@@ -59,6 +60,7 @@ services:
       args:
         # baked into the browser bundle at build time - must be the PUBLIC url
         NEXT_PUBLIC_API_URL: ${PUBLIC_BACKEND_URL}
+    image: ${DOCKERHUB_USERNAME:-firstlight}/firstlight-frontend:latest
     container_name: opilot-frontend
     restart: unless-stopped
     environment:
